@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Phiainspect",
+    "slug": "phiainspect",
+    "scheme": "phiainspect",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#17147A"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "fr.phiatec.phiainspect",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "fr.phiatec.phiainspect",
+      "adaptiveIcon": {
+        "backgroundColor": "#17147A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Phiainspect accède à vos photos pour joindre des photographies aux constats d'inspection.",
+          "cameraPermission": "Phiainspect utilise l'appareil photo pour photographier les anomalies relevées pendant l'inspection.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

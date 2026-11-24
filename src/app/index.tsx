@@ -1,0 +1,124 @@
+/** Accueil : liste des dossiers enregistrés sur l'appareil. */
+import { router, useFocusEffect } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useCallback, useState } from 'react';
+import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { buildDemo } from '../domain/demo';
+import type { InspectionSummary } from '../domain/types';
+import { fmtDate, plural } from '../domain/utils';
+import { importJsonBackup } from '../data/files';
+import { deleteInspectionPhotos } from '../data/photos';
+import { deleteInspection, insertInspection, listInspections } from '../data/repository';
+import { useDossierStore } from '../state/dossierStore';
+import { Button, Card, Empty, IconButton, Note } from '../ui/components';
+import { confirm, inform } from '../ui/dialogs';
+import { colors, font, space } from '../ui/theme';
+
+const logo = require('../../assets/images/logo-phiatec.jpg');
+
+export default function HomeScreen() {
+  const db = useSQLiteContext();
+  const [items, setItems] = useState<InspectionSummary[] | null>(null);
+  const [busy, setBusy] = useState<'' | 'demo' | 'import'>('');
+  const closeOpen = useDossierStore((s) => s.close);
+
+  const refresh = useCallback(async () => {
+    setItems(await listInspections(db));
+  }, [db]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void closeOpen().then(refresh);
+    }, [closeOpen, refresh]),
+  );
+
+  const createDemo = async () => {
+    setBusy('demo');
+    try {
+      const demo = buildDemo();
+      await insertInspection(db, demo);
+      router.push(`/dossier/${demo.id}`);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const importBackup = async () => {
+    setBusy('import');
+    try {
+      const res = await importJsonBackup(db, (items ?? []).map((i) => i.id), (name) =>
+        confirm({ title: 'Remplacer le dossier existant ?', message: `Le dossier « ${name} » existe déjà sur cet appareil. L'import remplace sa version actuelle par celle du fichier.`, okLabel: 'Remplacer', danger: true }),
+      );
+      if (res.ok) {
+        await refresh();
+        inform('Dossier importé', `${plural(res.inspection.findings.length, 'constat', 'constats')}, ${plural(res.photos, 'photographie restaurée', 'photographies restaurées')}.`);
+      } else if (!('canceled' in res)) {
+        inform('Import refusé', `Motif : ${res.reason}.`);
+      }
+    } catch (e) {
+      inform('Import impossible', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const remove = async (item: InspectionSummary) => {
+    const ok = await confirm({
+      title: 'Supprimer ce dossier ?',
+      message: `${item.clientName || 'Sans nom'} : ${plural(item.findingsCount, 'constat', 'constats')} et leurs photographies seront effacés de cet appareil. Exportez-le d'abord si vous voulez le conserver.`,
+      okLabel: 'Supprimer',
+      danger: true,
+    });
+    if (!ok) return;
+    await deleteInspectionPhotos(db, item.id);
+    await deleteInspection(db, item.id);
+    await refresh();
+  };
+
+  return (
+    <FlatList
+      data={items ?? []}
+      keyExtractor={(i) => i.id}
+      contentContainerStyle={styles.list}
+      ListHeaderComponent={
+        <View style={{ gap: space.md, marginBottom: space.md }}>
+          <View style={styles.brand}>
+            <Image source={logo} style={styles.logo} resizeMode="contain" accessibilityLabel="PHIATEC" />
+            <Text style={font.small}>Inspection de rayonnages métalliques</Text>
+          </View>
+          <Button label="Nouveau dossier" icon="add" kind="primary" big onPress={() => router.push('/nouveau')} />
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Button label="Importer une sauvegarde" icon="download-outline" style={{ flex: 1 }} busy={busy === 'import'} onPress={importBackup} />
+            <Button label="Démonstration" icon="school-outline" style={{ flex: 1 }} busy={busy === 'demo'} onPress={createDemo} />
+          </View>
+          <Note>Les dossiers sont enregistrés sur cet appareil. En attendant la synchronisation, exportez une sauvegarde JSON à la fin de chaque intervention.</Note>
+          <Text style={[font.h2, { marginTop: space.sm }]}>Dossiers</Text>
+        </View>
+      }
+      ListEmptyComponent={items ? <Empty title="Aucun dossier sur cet appareil" /> : undefined}
+      renderItem={({ item }) => (
+        <Card style={styles.item}>
+          <Pressable style={{ flex: 1 }} onPress={() => router.push(`/dossier/${item.id}`)} accessibilityRole="button">
+            <Text style={font.h2} numberOfLines={1}>
+              {item.clientName || 'Sans nom'}
+              {item.isDemo ? <Text style={styles.tag}>  Démonstration</Text> : null}
+            </Text>
+            <Text style={font.small} numberOfLines={2}>
+              {item.siteName || 'Site à renseigner'}, {fmtDate(item.date)}
+              {item.ref ? `, ${item.ref}` : ''} · {plural(item.findingsCount, 'constat', 'constats')}
+            </Text>
+          </Pressable>
+          <IconButton icon="trash-outline" label="Supprimer le dossier" danger onPress={() => remove(item)} />
+        </Card>
+      )}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { padding: space.lg, gap: space.sm },
+  brand: { alignItems: 'center', gap: 4, paddingVertical: space.sm },
+  logo: { width: 180, height: 90 },
+  item: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.md },
+  tag: { fontSize: 12, color: colors.orange, fontWeight: '700' },
+});
