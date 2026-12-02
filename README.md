@@ -47,6 +47,9 @@ Règle de dépendance : `domain` ne dépend de rien ; `data` et `report` dépend
 
 ## Version web (Vercel)
 
+En ligne : https://phiainspect.vercel.app (projet Vercel « phiainspect », équipe « phiatec », branche de production `app-expo`).
+Chaque envoi sur `app-expo` met le site à jour automatiquement.
+
 Le dépôt contient un `vercel.json` : Vercel construit l'app avec `npx expo export -p web` et publie le dossier `dist`.
 Dans le navigateur, les données restent dans ce navigateur (SQLite en WebAssembly), les photos sont gardées en base,
 les exports se téléchargent et le rapport s'imprime ou s'enregistre en PDF depuis la fenêtre d'impression.
