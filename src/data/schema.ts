@@ -90,4 +90,7 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX idx_parts_insp ON part_overrides(inspection_id);
   CREATE INDEX idx_photos_insp ON photos(inspection_id);
   `,
+  /* 2 : version navigateur, où les photos sont gardées en base faute de système de fichiers */ `
+  ALTER TABLE photos ADD COLUMN data_uri TEXT;
+  `,
 ];

@@ -45,6 +45,15 @@ src/
 Règle de dépendance : `domain` ne dépend de rien ; `data` et `report` dépendent de `domain` ;
 `state` dépend de `data` ; les écrans utilisent tout le reste. Le détail est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Version web (Vercel)
+
+Le dépôt contient un `vercel.json` : Vercel construit l'app avec `npx expo export -p web` et publie le dossier `dist`.
+Dans le navigateur, les données restent dans ce navigateur (SQLite en WebAssembly), les photos sont gardées en base,
+les exports se téléchargent et le rapport s'imprime ou s'enregistre en PDF depuis la fenêtre d'impression.
+Cette version sert aux démonstrations ; sur le terrain, utiliser l'app mobile.
+
+Fichiers propres au web : `src/data/photos.web.ts` et `src/data/files.web.ts` (Metro les choisit automatiquement).
+
 ## Ce que fait la version 0.1
 
 - Dossiers stockés sur l'appareil (SQLite), utilisables sans réseau.
@@ -70,7 +79,3 @@ Les dossiers `ios/` et `android/` ne sont pas versionnés : ils sont générés 
 
 Voir [docs/FEUILLE-DE-ROUTE.md](docs/FEUILLE-DE-ROUTE.md). En bref : un seul appareil par dossier (pas encore de comptes
 ni de synchronisation), pas de bouton « Annuler », pas de sortie Word, rayonnages mobiles non couverts.
-
-## Prototype web
-
-Le prototype validé avant l'application (fichier HTML autonome) est conservé dans `prototype/index.html`.

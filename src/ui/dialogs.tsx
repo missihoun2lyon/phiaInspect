@@ -1,10 +1,14 @@
 /** Confirmations et saisies courtes. Alert.prompt n'existe que sur iOS : la saisie passe par une fenêtre maison. */
 import { useCallback, useRef, useState, type ReactElement } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+
+// Sur le web, Alert.alert ne fait rien : on passe par les fenêtres du navigateur.
+const isWeb = Platform.OS === 'web';
 import { Button } from './components';
 import { colors, font, radius, space, TAP } from './theme';
 
 export function confirm(o: { title: string; message?: string; okLabel?: string; danger?: boolean }): Promise<boolean> {
+  if (isWeb) return Promise.resolve(window.confirm(o.message ? `${o.title}\n\n${o.message}` : o.title));
   return new Promise((resolve) => {
     Alert.alert(o.title, o.message, [
       { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
@@ -14,6 +18,10 @@ export function confirm(o: { title: string; message?: string; okLabel?: string; 
 }
 
 export function inform(title: string, message?: string): void {
+  if (isWeb) {
+    window.alert(message ? `${title}\n\n${message}` : title);
+    return;
+  }
   Alert.alert(title, message);
 }
 
