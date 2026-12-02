@@ -25,7 +25,17 @@ sauvegarde JSON compatible, export CSV, dossier de démonstration.
 4. **Type d'intervention « rayonnages mobiles »** : le champ `kind` existe déjà dans le modèle et en base.
 5. Sortie Word, plans d'implantation par cellule dans le rapport.
 
-## Décision à prendre : le service de synchronisation
+## Base Supabase (créée le 02/12/2026)
+
+Tables, rôles (responsable, inspecteur), affectations, règles d'accès et stockage des photos : voir `supabase/README.md`.
+Reste à faire côté app : écran de connexion, envoi et réception des modifications, envoi des photos.
+
+## Décision prise sur la synchronisation
+
+Supabase, avec une synchronisation écrite dans l'app à partir des lignes déjà suivies (`diffRows`, table des suppressions).
+Le tableau ci-dessous garde la trace des options étudiées.
+
+## Options étudiées pour la synchronisation
 
 | Option | Pour | Contre |
 | --- | --- | --- |
