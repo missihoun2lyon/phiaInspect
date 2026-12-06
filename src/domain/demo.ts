@@ -33,7 +33,7 @@ export function buildDemo(): Inspection {
   markIncomplete(insp, a2.positions[1].id, [L[3].id], 'Palettes en débord : niveau non visible depuis le sol.');
 
   const base = (aisle: typeof a1, p: number, l: number): FindingDraft => ({
-    cellId: cell.id, aisleId: aisle.id, posId: aisle.positions[p].id, levelIds: [L[l].id], marker: '', sides: [], component: '', defect: '',
+    cellId: cell.id, aisleId: aisle.id, posId: aisle.positions[p].id, posIds: [aisle.positions[p].id], levelIds: [L[l].id], marker: '', sides: [], component: '', defect: '',
     defectText: '', severity: 'aq', action: '', actionText: '', desc: '', measure: '', unit: 'mm', qty: '1', partRef: '', materialId: '',
     notes: '', photoIds: [], at: nowISO(), addToFavorites: false,
   });
@@ -67,6 +67,6 @@ export function buildDemo(): Inspection {
   };
   insp.report.scope = 'Inspection visuelle des rayonnages à palettes de la cellule C1 (allées A01 et A02). Dossier fictif servant à démontrer le parcours complet de Phiainspect.';
   insp.report.conclusion = "Exemple de conclusion fictive, à remplacer par l'avis de l'inspecteur : les constats N°001 à N°004 appellent les actions indiquées au tableau des anomalies ; le niveau L3 de la position A02 / T02 reste à contrôler après dégagement des palettes.";
-  insp.last = { cellId: cell.id, aisleId: a1.id, posId: a1.positions[0].id, levelIds: [L[1].id], marker: '', sides: [] };
+  insp.last = { cellId: cell.id, aisleId: a1.id, posId: a1.positions[0].id, posIds: [], levelIds: [L[1].id], marker: '', sides: [] };
   return insp;
 }

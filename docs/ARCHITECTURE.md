@@ -26,6 +26,13 @@ Deux règles viennent du prototype et ne doivent pas être perdues :
 2. Un constat garde un instantané (`snap`) des codes au moment du relevé. Si la nomenclature change ensuite,
    le registre et le rapport affichent « Relevé sous : … ».
 
+Nombre de niveaux : le dossier garde la liste de tous les niveaux jusqu'au plus haut. Une cellule peut en
+avoir moins (`Cell.levels`), une allée aussi (`Aisle.levels`). La valeur se lit dans cet ordre : allée, puis
+cellule, puis dossier (`aisleLevelCount`). On ne peut pas descendre sous un niveau qui porte déjà un constat.
+
+Plusieurs travées : la sélection garde `posIds` (la travée active en premier). Un même défaut posé sur
+trois travées donne trois constats, un par travée, qui partagent les mêmes photos (`addFindings`).
+
 Un emplacement est une position × un niveau. Son état est calculé : « anomalie » dès qu'un constat y est posé,
 sinon le statut posé à la main (« sans anomalie » ou « incomplet »), sinon « non inspecté ».
 
@@ -60,13 +67,16 @@ jamais une migration publiée.
 
 Fichiers JPEG dans le dossier documents de l'application (1 600 px au plus, qualité 0,75), une ligne par photo
 en base. L'écran affiche les fichiers par leur adresse locale : aucune photo n'est chargée en mémoire.
-Pour le PDF, les photos sont recompressées à 900 px. Les photos qu'aucun constat n'utilise plus sont effacées
-à l'ouverture du dossier.
+Pour le PDF, les photos sont recompressées à 900 px. Les photos qu'aucun constat n'utilise plus, et qui ne servent pas de schéma de terminologie,
+sont effacées à l'ouverture du dossier (`usedPhotoIds`).
 
 ## Rapport
 
 `buildReportHtml` produit un document HTML autonome (logo intégré, photos en data URI). `expo-print` le
 convertit en PDF A4 et `expo-sharing` ouvre la feuille de partage. La fonction est pure et testée.
+
+Pied de page : référence à gauche, mention légale au centre, « Page X / Y » à droite, absent de la page de garde.
+Il passe par les marges `@page` du CSS : Chrome (Android, web) les imprime, l'impression d'iOS les ignore.
 
 ## Tests
 

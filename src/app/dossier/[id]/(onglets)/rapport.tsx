@@ -1,7 +1,8 @@
 /** Rapport : textes, en-tête, matériel, pièces, conclusion, puis génération du PDF. */
+import * as ImagePicker from 'expo-image-picker';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { DEFAULT_AVIS } from '../../../../domain/catalogues';
 import { nextFreeLike } from '../../../../domain/codes';
 import { partsList } from '../../../../domain/stats';
@@ -11,7 +12,7 @@ import { printReport, shareReportPdf } from '../../../../data/files';
 import { BoundField } from '../../../../features/report/BoundField';
 import { useDossierStore, useInspection } from '../../../../state/dossierStore';
 import { Button, Card, IconButton, Note, Row } from '../../../../ui/components';
-import { confirm } from '../../../../ui/dialogs';
+import { confirm, inform } from '../../../../ui/dialogs';
 import { colors, font, radius, space } from '../../../../ui/theme';
 import { toast } from '../../../../ui/toast';
 import { useAction } from '../../../../ui/useAction';
@@ -33,12 +34,34 @@ export default function ReportScreen() {
   const db = useSQLiteContext();
   const mutate = useDossierStore((s) => s.mutate);
   const flush = useDossierStore((s) => s.flush);
+  const addPhoto = useDossierStore((s) => s.addPhoto);
+  const discardPhotos = useDossierStore((s) => s.discardPhotos);
+  const photoUris = useDossierStore((s) => s.photoUris);
   const [busy, run] = useAction();
   const parts = useMemo(() => partsList(insp), [insp]);
   const r = insp.report;
 
   const edit = (fn: (d: Inspection) => void) => mutate(fn);
   const setMaterial = (id: string, patch: Partial<Material>) => edit((d) => { const m = d.materials.find((x) => x.id === id); if (m) Object.assign(m, patch); });
+
+  /** Schéma de terminologie : une image choisie par l'inspecteur, affichée en section 3 du rapport */
+  const pickTermImage = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) { inform('Autorisation refusée', "Autorisez l'accès aux photos dans les réglages du téléphone."); return; }
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+    if (res.canceled || !res.assets[0]) return;
+    const previous = r.termImageId;
+    const id = await addPhoto(res.assets[0].uri, res.assets[0].fileName ?? 'schema-terminologie');
+    edit((d) => { d.report.termImageId = id; });
+    if (previous) await discardPhotos([previous]);
+    toast('Schéma de terminologie ajouté au rapport.');
+  };
+
+  const removeTermImage = async () => {
+    const previous = r.termImageId;
+    edit((d) => { d.report.termImageId = ''; });
+    if (previous) await discardPhotos([previous]);
+  };
 
   const validate = async (on: boolean) => {
     if (on && !r.conclusion.trim()) { toast('Rédigez la conclusion avant de la valider.', true); return; }
@@ -72,7 +95,7 @@ export default function ReportScreen() {
         <BoundField label="Intervenants PHIATEC" value={insp.inspector} onCommit={(v) => edit((d) => { d.inspector = v.trim(); })} />
         <BoundField label="Dernier jour d'intervention (AAAA-MM-JJ)" hint="Si l'intervention a duré plusieurs jours." value={insp.meta.dateEnd} keyboardType="numbers-and-punctuation"
           onCommit={(v) => { const t = v.trim(); if (t && !isIsoDate(t)) { toast('Date au format AAAA-MM-JJ.', true); return; } edit((d) => { d.meta.dateEnd = t; }); }} />
-        <BoundField label="Mention légale de pied de page" value={insp.meta.footer} multiline onCommit={(v) => edit((d) => { d.meta.footer = v.trim(); })} />
+        <BoundField label="Mention légale de pied de page" hint="Reprise en bas de chaque page du rapport, avec la N/Réf. à gauche et le numéro de page à droite." value={insp.meta.footer} multiline onCommit={(v) => edit((d) => { d.meta.footer = v.trim(); })} />
       </Section>
 
       <Section title="1. Objet, 2. Référentiel, 4. Conditions et limites">
@@ -80,6 +103,21 @@ export default function ReportScreen() {
         <BoundField label="Référentiel" value={r.referential} multiline onCommit={(v) => edit((d) => { d.report.referential = v; })} />
         <BoundField label="Conditions d'inspection" value={r.conditions} multiline onCommit={(v) => edit((d) => { d.report.conditions = v; })} />
         <BoundField label="Limites de contrôle" hint="Les emplacements signalés incomplets sont ajoutés automatiquement." value={r.limits} multiline onCommit={(v) => edit((d) => { d.report.limits = v; })} />
+      </Section>
+
+      <Section title="3. Terminologie : schéma">
+        <Text style={font.small}>
+          Le schéma s'affiche au-dessus de la liste numérotée des 17 éléments (INRS ED 771). Choisissez l'image dont les numéros correspondent à cette liste.
+        </Text>
+        {r.termImageId && photoUris[r.termImageId] ? (
+          <Image source={{ uri: photoUris[r.termImageId] }} style={styles.termImage} resizeMode="contain" accessibilityLabel="Schéma de terminologie" />
+        ) : (
+          <Text style={font.small}>Aucun schéma : le rapport n'affiche que la liste.</Text>
+        )}
+        <Row>
+          <Button label={r.termImageId ? 'Remplacer le schéma' : 'Choisir le schéma'} icon="image-outline" busy={busy === 'term'} onPress={() => run('term', pickTermImage)} />
+          {r.termImageId ? <Button label="Retirer" kind="danger" onPress={removeTermImage} /> : null}
+        </Row>
       </Section>
 
       <Section title="4. Identification des rayonnages">
@@ -173,4 +211,5 @@ const styles = StyleSheet.create({
   input: { minHeight: 44, borderWidth: 1, borderColor: colors.line, borderRadius: radius.control, paddingHorizontal: space.md, fontSize: 15, color: colors.ink, backgroundColor: colors.white },
   material: { borderWidth: 1, borderColor: colors.lineSoft, borderRadius: radius.control, padding: space.md, gap: space.sm },
   conclusion: { minHeight: 180, paddingTop: space.md, textAlignVertical: 'top' },
+  termImage: { width: '100%', height: 260, borderRadius: radius.control, backgroundColor: colors.sky50 },
 });

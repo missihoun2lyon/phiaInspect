@@ -7,6 +7,13 @@ favoris, composants courants et personnalisés, repères matériel, registre fil
 pièces à prévoir avec quantités corrigeables, conclusion avec formule type et validation, rapport au plan PHIATEC,
 sauvegarde JSON compatible, export CSV, dossier de démonstration.
 
+## Observations n°1 de l'inspecteur (06/12/2026), faites
+
+- « Nombre de lisses » devient « nombre de niveaux hors sol », réglable par cellule et par allée.
+- Plusieurs travées sélectionnables à la fois (statut ou constat en une fois, un constat par travée).
+- Pied de page du rapport : N/Réf., mention légale, numéro de page.
+- Schéma de terminologie choisi dans l'onglet Rapport, placé au-dessus de la liste des 17 éléments.
+
 ## Pas encore repris
 
 | Élément | Raison | Piste |

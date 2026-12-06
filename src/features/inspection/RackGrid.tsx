@@ -7,8 +7,8 @@ import { memo, useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { SLOT_LABEL } from '../../domain/catalogues';
 import { slotInfo } from '../../domain/findings';
-import { levelLabel, sortedLevels } from '../../domain/inspection';
-import type { Aisle, Inspection } from '../../domain/types';
+import { levelLabel } from '../../domain/inspection';
+import type { Aisle, Inspection, Level } from '../../domain/types';
 import { colors, severityColors, slotColors, space } from '../../ui/theme';
 
 const COL = 58;
@@ -18,15 +18,21 @@ const LABEL_W = 46;
 interface Props {
   insp: Inspection;
   aisle: Aisle;
+  /** Niveaux de l'allée, du sol vers le haut */
+  levels: Level[];
+  /** Travée active */
   posId: string | null;
+  /** Toutes les travées sélectionnées (la travée active comprise) */
+  posIds: string[];
   levelIds: string[];
   onSelectSlot: (posId: string, levelId: string) => void;
   onSelectPos: (posId: string) => void;
 }
 
-function RackGridBase({ insp, aisle, posId, levelIds, onSelectSlot, onSelectPos }: Props) {
+function RackGridBase({ insp, aisle, levels: ascending, posId, posIds, levelIds, onSelectSlot, onSelectPos }: Props) {
   const scroll = useRef<ScrollViewInstance>(null);
-  const levels = sortedLevels(insp).reverse();
+  const levels = ascending.slice().reverse();
+  const selected = new Set(posIds.length ? posIds : posId ? [posId] : []);
   const index = aisle.positions.findIndex((p) => p.id === posId);
 
   useEffect(() => {
@@ -47,9 +53,9 @@ function RackGridBase({ insp, aisle, posId, levelIds, onSelectSlot, onSelectPos 
         <View>
           <View style={{ flexDirection: 'row', height: 36 }}>
             {aisle.positions.map((p) => {
-              const on = p.id === posId;
+              const on = selected.has(p.id);
               return (
-                <Pressable key={p.id} onPress={() => onSelectPos(p.id)} style={[styles.posHead, on && styles.posHeadOn]} accessibilityRole="button" accessibilityLabel={`Position ${p.code}`}>
+                <Pressable key={p.id} onPress={() => onSelectPos(p.id)} style={[styles.posHead, on && styles.posHeadOn, on && p.id !== posId && styles.posHeadExtra]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Position ${p.code}`}>
                   <Text style={[styles.posText, on && { color: colors.white }]} numberOfLines={1}>{p.code}</Text>
                 </Pressable>
               );
@@ -59,7 +65,7 @@ function RackGridBase({ insp, aisle, posId, levelIds, onSelectSlot, onSelectPos 
             <View key={lv.id} style={{ flexDirection: 'row' }}>
               {aisle.positions.map((p) => {
                 const info = slotInfo(insp, p.id, lv.id);
-                const selected = p.id === posId && levelIds.includes(lv.id);
+                const isSel = selected.has(p.id) && levelIds.includes(lv.id);
                 const c = slotColors[info.st];
                 return (
                   <Pressable
@@ -67,7 +73,7 @@ function RackGridBase({ insp, aisle, posId, levelIds, onSelectSlot, onSelectPos 
                     onPress={() => onSelectSlot(p.id, lv.id)}
                     accessibilityRole="button"
                     accessibilityLabel={`${p.code} ${levelLabel(insp, lv)} : ${SLOT_LABEL[info.st]}`}
-                    style={[styles.slot, { backgroundColor: c.bg }, lv.ground && styles.ground, selected && styles.selected]}
+                    style={[styles.slot, { backgroundColor: c.bg }, lv.ground && styles.ground, isSel && styles.selected]}
                   >
                     {info.st === 'ok' ? <Ionicons name="checkmark" size={24} color={c.fg} /> : null}
                     {info.st === 'inc' ? <Ionicons name="ban-outline" size={22} color={c.fg} /> : null}
@@ -115,6 +121,7 @@ const styles = StyleSheet.create({
   levelText: { fontSize: 12, fontWeight: '700', color: colors.muted },
   posHead: { width: COL, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderLeftColor: colors.lineSoft },
   posHeadOn: { backgroundColor: colors.navy800 },
+  posHeadExtra: { backgroundColor: colors.blue600 },
   posText: { fontSize: 12, fontWeight: '700', color: colors.navy800 },
   slot: {
     width: COL, height: ROW, alignItems: 'center', justifyContent: 'center',

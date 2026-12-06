@@ -2,12 +2,13 @@
  * Configuration du site : cellules, allées, niveaux et conventions de nommage.
  * Les positions ne se déclarent pas ici : elles se créent pendant l'inspection.
  */
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { checkCode } from '../../../../domain/codes';
 import {
-  addAisle, addCell, addLevel, duplicateAisle, duplicateCell, findingsOnAisle, findingsOnCell, findingsOnLevel, levelLabel, logRename,
-  removeAisle, removeCell, removeLevel, sortedLevels,
+  addAisle, addCell, addLevel, aisleLevelCount, duplicateAisle, duplicateCell, findingsAboveLevel, findingsOnAisle, findingsOnCell, findingsOnLevel,
+  levelLabel, logRename, removeAisle, removeCell, removeLevel, setAisleLevels, setCellLevels, sortedLevels, topLevel,
 } from '../../../../domain/inspection';
+import { cellLevelsText } from '../../../../domain/stats';
 import type { Aisle, Cell, Level } from '../../../../domain/types';
 import { plural } from '../../../../domain/utils';
 import { BoundField } from '../../../../features/report/BoundField';
@@ -69,6 +70,33 @@ export default function SiteScreen() {
     await discardPhotos(freed);
   };
 
+  /** Nombre de niveaux hors sol d'une cellule ou d'une allée. Vide = reprendre la valeur du niveau au-dessus. */
+  const editLevelCount = async (cell: Cell, aisle?: Aisle) => {
+    const own = aisle ? aisle.levels : cell.levels;
+    const inherited = aisle ? aisleLevelCount(insp, cell, null) : topLevel(insp);
+    const v = await ask({
+      title: aisle ? `Niveaux de l'allée ${aisle.code}` : `Niveaux de la cellule ${cell.code}`,
+      label: 'Nombre de niveaux hors sol',
+      value: own == null ? '' : String(own),
+      placeholder: String(inherited),
+      maxLength: 2,
+      okLabel: 'Enregistrer',
+      hint: aisle
+        ? `Laissez vide pour reprendre celui de la cellule ${cell.code} (${inherited}).`
+        : `Laissez vide pour reprendre celui du dossier (${inherited}). Les allées réglées une par une gardent leur valeur.`,
+      validate: (x) => {
+        if (!x) return null;
+        const n = Number(x);
+        if (!Number.isInteger(n) || n < 0 || n > 30) return 'Entrez un nombre entier entre 0 et 30.';
+        const blocking = findingsAboveLevel(insp, aisle ? { aisleId: aisle.id } : { cellId: cell.id }, n);
+        return blocking.length ? `${plural(blocking.length, 'constat est posé', 'constats sont posés')} au-dessus du niveau ${n} : déplacez-les ou supprimez-les d'abord.` : null;
+      },
+    });
+    if (v == null) return;
+    const n = v === '' ? null : Number(v);
+    mutate((d) => (aisle ? setAisleLevels(d, aisle.id, n) : setCellLevels(d, cell.id, n)));
+  };
+
   const editLevel = async (lv: Level) => {
     const before = levelLabel(insp, lv);
     const v = await ask({ title: `Niveau ${before}`, label: 'Libellé affiché', value: before, maxLength: 16, okLabel: 'Renommer',
@@ -99,7 +127,10 @@ export default function SiteScreen() {
       {insp.cells.map((cell) => (
         <Card key={cell.id}>
           <Row>
-            <Text style={[font.h2, { flex: 1 }]}>Cellule {cell.code}</Text>
+            <Pressable style={{ flex: 1 }} onPress={() => editLevelCount(cell)} accessibilityRole="button" accessibilityLabel={`Niveaux de la cellule ${cell.code}`}>
+              <Text style={font.h2}>Cellule {cell.code}</Text>
+              <Text style={[font.small, { color: colors.navy800 }]}>Niveaux hors sol : {cellLevelsText(insp, cell)}  ✎</Text>
+            </Pressable>
             <IconButton icon="create-outline" label={`Renommer la cellule ${cell.code}`} onPress={() => renameCell(cell)} />
             <IconButton icon="copy-outline" label={`Dupliquer la disposition de ${cell.code}`} onPress={() => {
               let code = '';
@@ -113,11 +144,13 @@ export default function SiteScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[font.body, { fontWeight: '700' }]}>{aisle.code}{aisle.done ? '  ✓' : ''}</Text>
                 <Text style={font.small}>
-                  {plural(aisle.positions.length, 'position', 'positions')}
+                  {plural(aisle.positions.length, 'position', 'positions')}, {aisleLevelCount(insp, cell, aisle)} niveaux
+                  {aisle.levels != null ? ' (propre à l’allée)' : ''}
                   {aisle.posPrefix ? `, préfixe ${aisle.posPrefix}` : ''}
                 </Text>
               </View>
               <IconButton icon="create-outline" label={`Renommer l'allée ${aisle.code}`} onPress={() => editAisle(cell, aisle)} />
+              <IconButton icon="layers-outline" label={`Niveaux de l'allée ${aisle.code}`} onPress={() => editLevelCount(cell, aisle)} />
               <IconButton icon="pricetag-outline" label={`Préfixe des positions de ${aisle.code}`} onPress={() => editPrefix(aisle)} />
               <IconButton icon="copy-outline" label={`Dupliquer la disposition de ${aisle.code}`} onPress={() => {
                 let code = '';
@@ -133,7 +166,7 @@ export default function SiteScreen() {
       <Button label="Ajouter une cellule" icon="add" onPress={() => mutate((d) => { addCell(d, 1); })} />
 
       <Card>
-        <SectionTitle hint="Touchez un niveau pour le renommer. Un niveau portant des constats ne peut pas être supprimé.">Niveaux</SectionTitle>
+        <SectionTitle hint="Touchez un niveau pour le renommer. Un niveau portant des constats ne peut pas être supprimé. Le nombre de niveaux de chaque cellule et de chaque allée se règle plus haut.">Libellés des niveaux</SectionTitle>
         <Chips>
           {sortedLevels(insp).map((lv) => <Chip key={lv.id} label={levelLabel(insp, lv)} onPress={() => editLevel(lv)} />)}
           <Chip dashed icon="add" label="Niveau" onPress={() => mutate((d) => { addLevel(d); })} />

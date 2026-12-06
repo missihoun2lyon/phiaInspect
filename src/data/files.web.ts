@@ -5,6 +5,7 @@
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { buildCsv, buildExportPayload, upgradeInspection, validateImport, type ExportPayload } from '../domain/exchange';
+import { usedPhotoIds } from '../domain/inspection';
 import type { Inspection } from '../domain/types';
 import { fileBase } from '../domain/utils';
 import { buildReportHtml } from '../report/reportHtml';
@@ -23,7 +24,7 @@ function download(name: string, content: string, mime: string): void {
 }
 
 async function usedPhotos(db: SQLiteDatabase, insp: Inspection) {
-  const used = new Set(insp.findings.flatMap((f) => f.photoIds));
+  const used = usedPhotoIds(insp);
   return photosAsDataUris((await listPhotos(db, insp.id)).filter((p) => used.has(p.id)), true);
 }
 

@@ -1,7 +1,7 @@
 /** Indicateurs d'avancement, synthèses et pièces à prévoir. Aucun avis n'est déduit de ces chiffres. */
 import { PART_ACTIONS, SEVERITIES } from './catalogues';
 import { findingRef, slotInfo } from './findings';
-import { allAisles, materialOf, sortedLevels } from './inspection';
+import { aisleLevelCount, allAisles, levelsForAisle, materialOf } from './inspection';
 import type { Aisle, Cell, Finding, Inspection, Level, Position, SeverityId } from './types';
 
 export interface IncompleteSlot {
@@ -39,8 +39,9 @@ export function computeStats(insp: Inspection): InspectionStats {
     checkNotVerified: insp.checklist.filter((p) => p.st === 'nv').length,
   };
   insp.findings.forEach((f) => { st.sev[f.severity] = (st.sev[f.severity] ?? 0) + 1; });
-  const levels = sortedLevels(insp);
-  aisles.forEach(({ cell, aisle }) => aisle.positions.forEach((pos) => {
+  aisles.forEach(({ cell, aisle }) => {
+    const levels = levelsForAisle(insp, cell, aisle);
+    aisle.positions.forEach((pos) => {
     st.positions++;
     levels.forEach((lv) => {
       st.slots++;
@@ -53,8 +54,17 @@ export function computeStats(insp: Inspection): InspectionStats {
         st.incList.push({ cell, aisle, pos, lv, note: info.mark.note || '' });
       }
     });
-  }));
+    });
+  });
   return st;
+}
+
+/** Nombre de niveaux hors sol d'une cellule, en clair : « 6 » ou « 4 à 6 » quand les allées diffèrent */
+export function cellLevelsText(insp: Inspection, cell: Cell): string {
+  const counts = cell.aisles.length ? cell.aisles.map((a) => aisleLevelCount(insp, cell, a)) : [aisleLevelCount(insp, cell, null)];
+  const lo = Math.min(...counts);
+  const hi = Math.max(...counts);
+  return lo === hi ? String(lo) : `${lo} à ${hi}`;
 }
 
 export interface SynthRow {

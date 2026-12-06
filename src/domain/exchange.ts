@@ -56,12 +56,16 @@ export function upgradeInspection(raw: Inspection): Inspection {
   i.renames = i.renames ?? [];
   i.customComponents = i.customComponents ?? [];
   i.last = { ...emptySelection(), ...(i.last ?? {}) };
-  i.report = { ...i.report, conditions: i.report.conditions ?? '', grid: i.report.grid ?? DEFAULT_GRID, limits: i.report.limits ?? '' };
+  i.report = { ...i.report, conditions: i.report.conditions ?? '', grid: i.report.grid ?? DEFAULT_GRID, limits: i.report.limits ?? '', termImageId: i.report.termImageId ?? '' };
   i.kind = i.kind ?? 'static_racking';
-  i.cells.forEach((c) => c.aisles.forEach((a) => {
-    a.posPrefix = a.posPrefix ?? '';
-    a.done = !!a.done;
-  }));
+  i.cells.forEach((c) => {
+    c.levels = c.levels ?? null;
+    c.aisles.forEach((a) => {
+      a.posPrefix = a.posPrefix ?? '';
+      a.done = !!a.done;
+      a.levels = a.levels ?? null;
+    });
+  });
   i.levels.forEach((l) => { l.label = l.label ?? ''; });
   i.findings.forEach((f) => {
     f.photoIds = f.photoIds ?? [];

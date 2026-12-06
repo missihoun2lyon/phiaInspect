@@ -93,4 +93,8 @@ export const MIGRATIONS: readonly string[] = [
   /* 2 : version navigateur, où les photos sont gardées en base faute de système de fichiers */ `
   ALTER TABLE photos ADD COLUMN data_uri TEXT;
   `,
+  /* 3 : nombre de niveaux propre à une cellule ou à une allée (NULL = celui du niveau au-dessus) */ `
+  ALTER TABLE cells ADD COLUMN levels INTEGER;
+  ALTER TABLE aisles ADD COLUMN levels INTEGER;
+  `,
 ];

@@ -7,6 +7,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { buildCsv, buildExportPayload, upgradeInspection, validateImport, type ExportPayload } from '../domain/exchange';
+import { usedPhotoIds } from '../domain/inspection';
 import type { Inspection } from '../domain/types';
 import { fileBase } from '../domain/utils';
 import { buildReportHtml } from '../report/reportHtml';
@@ -30,7 +31,7 @@ async function share(uri: string, mimeType: string, dialogTitle: string): Promis
 }
 
 export async function shareJsonBackup(db: SQLiteDatabase, insp: Inspection): Promise<void> {
-  const used = new Set(insp.findings.flatMap((f) => f.photoIds));
+  const used = usedPhotoIds(insp);
   const records = (await listPhotos(db, insp.id)).filter((p) => used.has(p.id));
   const photos = await photosAsDataUris(records, false);
   const file = writeCacheFile(`${fileBase(insp.client.name, insp.date)}.json`, JSON.stringify(buildExportPayload(insp, photos)));
@@ -43,7 +44,7 @@ export async function shareCsv(insp: Inspection): Promise<void> {
 }
 
 async function reportHtml(db: SQLiteDatabase, insp: Inspection): Promise<string> {
-  const used = new Set(insp.findings.flatMap((f) => f.photoIds));
+  const used = usedPhotoIds(insp);
   const records = (await listPhotos(db, insp.id)).filter((p) => used.has(p.id));
   const encoded = await photosAsDataUris(records, true);
   const photos = Object.fromEntries(Object.entries(encoded).map(([id, ph]) => [id, ph.data]));

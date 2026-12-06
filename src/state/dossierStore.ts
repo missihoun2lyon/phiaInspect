@@ -8,6 +8,7 @@
 import { freeze, produce } from 'immer';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { create } from 'zustand';
+import { usedPhotoIds } from '../domain/inspection';
 import type { Inspection, SeverityId } from '../domain/types';
 import { nowISO } from '../domain/utils';
 import { deletePhotos, importPhoto, listPhotos, purgeOrphanPhotos } from '../data/photos';
@@ -33,6 +34,8 @@ interface DossierState {
   saveError: string | null;
   /** Interface : plusieurs niveaux sélectionnables à la fois */
   multiLevel: boolean;
+  /** Interface : plusieurs travées sélectionnables à la fois */
+  multiPos: boolean;
   filters: FindingFilters;
 
   open: (db: SQLiteDatabase, id: string) => Promise<void>;
@@ -42,6 +45,7 @@ interface DossierState {
   addPhoto: (sourceUri: string, originalName?: string) => Promise<string>;
   discardPhotos: (ids: readonly string[]) => Promise<void>;
   setMultiLevel: (on: boolean) => void;
+  setMultiPos: (on: boolean) => void;
   setFilters: (f: Partial<FindingFilters>) => void;
 }
 
@@ -83,6 +87,7 @@ export const useDossierStore = create<DossierState>((set, get) => {
     status: 'idle',
     saveError: null,
     multiLevel: false,
+    multiPos: false,
     filters: emptyFilters(),
 
     async open(db, id) {
@@ -97,8 +102,7 @@ export const useDossierStore = create<DossierState>((set, get) => {
         return;
       }
       signatures = loaded.signatures;
-      const used = new Set(loaded.inspection.findings.flatMap((f) => f.photoIds));
-      await purgeOrphanPhotos(db, id, used);
+      await purgeOrphanPhotos(db, id, usedPhotoIds(loaded.inspection));
       const photos = await listPhotos(db, id);
       if (requested !== id) return;
       set({
@@ -145,8 +149,11 @@ export const useDossierStore = create<DossierState>((set, get) => {
       return rec.id;
     },
 
-    async discardPhotos(ids) {
-      const { db } = get();
+    async discardPhotos(requested) {
+      const { db, inspection } = get();
+      // Une photo partagée par plusieurs constats (même défaut sur plusieurs travées) n'est effacée qu'une fois plus utilisée
+      const used = inspection ? usedPhotoIds(inspection) : new Set<string>();
+      const ids = requested.filter((id) => !used.has(id));
       if (!db || !ids.length) return;
       await get().flush();
       await deletePhotos(db, ids);
@@ -157,6 +164,10 @@ export const useDossierStore = create<DossierState>((set, get) => {
 
     setMultiLevel(on) {
       set({ multiLevel: on });
+    },
+
+    setMultiPos(on) {
+      set({ multiPos: on });
     },
 
     setFilters(f) {

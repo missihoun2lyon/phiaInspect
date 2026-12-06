@@ -1,6 +1,6 @@
 /** Constats, localisation et état des emplacements (position × niveau). */
 import { MAX_FAVORITES, PART_ACTIONS, isSeverity } from './catalogues';
-import { findAisle, findPos, levelLabel, materialOf, sortedLevels } from './inspection';
+import { findAisle, findPos, levelLabel, materialOf, resolveSelection, sortedLevels } from './inspection';
 import type { Finding, Inspection, LocationCodes, SeverityId, SlotState } from './types';
 import { newId, nowISO, pad } from './utils';
 
@@ -93,29 +93,34 @@ export function slotInfo(insp: Inspection, posId: string, levelId: string) {
   return { st, findings, mark };
 }
 
+const asList = (v: string | string[]): string[] => (Array.isArray(v) ? v : [v]);
+
 /**
- * Note des niveaux « sans anomalie ». Un niveau qui porte déjà un constat n'est jamais noté sans anomalie.
- * Renvoie le nombre de niveaux notés et ignorés.
+ * Note des emplacements « sans anomalie » : une ou plusieurs travées, un ou plusieurs niveaux.
+ * Un emplacement qui porte déjà un constat n'est jamais noté sans anomalie.
+ * Renvoie le nombre d'emplacements notés et ignorés.
  */
-export function markOk(insp: Inspection, posId: string, levelIds: string[]): { done: number; skipped: number } {
+export function markOk(insp: Inspection, posIds: string | string[], levelIds: string[]): { done: number; skipped: number } {
   let done = 0;
   let skipped = 0;
-  for (const id of levelIds) {
-    if (findingsAt(insp, posId, id).length) skipped++;
-    else {
-      insp.slots[slotKey(posId, id)] = { st: 'ok', note: '', at: nowISO() };
-      done++;
+  for (const posId of asList(posIds)) {
+    for (const id of levelIds) {
+      if (findingsAt(insp, posId, id).length) skipped++;
+      else {
+        insp.slots[slotKey(posId, id)] = { st: 'ok', note: '', at: nowISO() };
+        done++;
+      }
     }
   }
   return { done, skipped };
 }
 
-export function markIncomplete(insp: Inspection, posId: string, levelIds: string[], note: string): void {
-  for (const id of levelIds) insp.slots[slotKey(posId, id)] = { st: 'inc', note: note.trim(), at: nowISO() };
+export function markIncomplete(insp: Inspection, posIds: string | string[], levelIds: string[], note: string): void {
+  for (const posId of asList(posIds)) for (const id of levelIds) insp.slots[slotKey(posId, id)] = { st: 'inc', note: note.trim(), at: nowISO() };
 }
 
-export function clearMarks(insp: Inspection, posId: string, levelIds: string[]): void {
-  for (const id of levelIds) delete insp.slots[slotKey(posId, id)];
+export function clearMarks(insp: Inspection, posIds: string | string[], levelIds: string[]): void {
+  for (const posId of asList(posIds)) for (const id of levelIds) delete insp.slots[slotKey(posId, id)];
 }
 
 /* ------------------------------------------------------------- Constats */
@@ -131,6 +136,8 @@ export interface FindingDraft {
   cellId: string;
   aisleId: string;
   posId: string | null;
+  /** Nouveau constat sur plusieurs travées : un constat est créé pour chacune (posId compris) */
+  posIds: string[];
   levelIds: string[];
   marker: string;
   sides: string[];
@@ -154,7 +161,7 @@ export interface FindingDraft {
 
 export function draftFromFinding(f: Finding): FindingDraft {
   return {
-    cellId: f.cellId, aisleId: f.aisleId, posId: f.posId, levelIds: f.levelIds.slice(), marker: f.marker, sides: f.sides.slice(),
+    cellId: f.cellId, aisleId: f.aisleId, posId: f.posId, posIds: [f.posId], levelIds: f.levelIds.slice(), marker: f.marker, sides: f.sides.slice(),
     component: f.component, defect: f.defect, defectText: f.defectText, severity: f.severity, action: f.action, actionText: f.actionText,
     desc: f.desc, measure: f.measure, unit: f.unit, qty: String(f.qty), partRef: f.partRef, materialId: f.materialId, notes: f.notes,
     photoIds: f.photoIds.slice(), at: f.at, addToFavorites: false,
@@ -166,10 +173,12 @@ export function newDraft(insp: Inspection, favoriteIndex?: number): FindingDraft
   const L = insp.last;
   const hit = findPos(insp, L.posId);
   if (!hit || !L.levelIds.length) return null;
+  const sel = resolveSelection(insp);
   const fav = favoriteIndex != null ? insp.favorites[favoriteIndex] : undefined;
   const suggested = fav ? suggestSeverity(fav.component, fav.defect) : '';
   return {
-    cellId: hit.cell.id, aisleId: hit.aisle.id, posId: hit.pos.id, levelIds: L.levelIds.slice(), marker: L.marker ?? '', sides: (L.sides ?? []).slice(),
+    cellId: hit.cell.id, aisleId: hit.aisle.id, posId: hit.pos.id, posIds: sel.posIds.length ? sel.posIds : [hit.pos.id],
+    levelIds: L.levelIds.slice(), marker: L.marker ?? '', sides: (L.sides ?? []).slice(),
     component: fav?.component ?? '', defect: fav?.defect ?? '', defectText: '', severity: suggested || 'aq', action: fav?.action ?? '', actionText: '',
     desc: '', measure: '', unit: 'mm', qty: '1', partRef: '', materialId: '', notes: '', photoIds: [], at: nowISO(), addToFavorites: false,
   };
@@ -178,7 +187,7 @@ export function newDraft(insp: Inspection, favoriteIndex?: number): FindingDraft
 /** Contrôle du formulaire : renvoie la liste des erreurs à afficher (vide = enregistrable) */
 export function validateDraft(insp: Inspection, d: FindingDraft): string[] {
   const errs: string[] = [];
-  if (!d.posId || !findPos(insp, d.posId)) errs.push('Choisissez une position.');
+  if (!d.posId || !findPos(insp, d.posId) || d.posIds.some((id) => !findPos(insp, id))) errs.push('Choisissez une position.');
   if (!d.levelIds.length) errs.push('Choisissez au moins un niveau.');
   if (!d.component) errs.push('Choisissez le composant concerné.');
   if (!d.defect) errs.push('Choisissez la nature du défaut.');
@@ -229,6 +238,15 @@ export function addFinding(insp: Inspection, d: FindingDraft): Finding {
   insp.last.marker = '';
   insp.last.sides = [];
   return f;
+}
+
+/**
+ * Ajoute un constat sur chaque travée du brouillon (une seule le plus souvent).
+ * Les constats partagent la description et les photos ; chacun garde son numéro et sa localisation.
+ */
+export function addFindings(insp: Inspection, d: FindingDraft): Finding[] {
+  const posIds = d.posIds.length ? d.posIds : d.posId ? [d.posId] : [];
+  return posIds.map((posId, i) => addFinding(insp, { ...d, posId, addToFavorites: d.addToFavorites && i === 0 }));
 }
 
 /** Met à jour un constat existant. Renvoie les photos retirées du constat. */

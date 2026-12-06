@@ -21,8 +21,8 @@ export const TABLES = {
     columns: ['id', 'kind', 'schema_version', 'is_demo', 'ref', 'mission', 'client_name', 'site_name', 'site_address', 'date', 'inspector',
       'conventions', 'meta', 'install', 'report', 'settings', 'selection', 'seq', 'created_at', 'updated_at'],
   },
-  cells: { name: 'cells', columns: ['id', 'inspection_id', 'sort', 'code'] },
-  aisles: { name: 'aisles', columns: ['id', 'inspection_id', 'cell_id', 'sort', 'code', 'pos_prefix', 'done'] },
+  cells: { name: 'cells', columns: ['id', 'inspection_id', 'sort', 'code', 'levels'] },
+  aisles: { name: 'aisles', columns: ['id', 'inspection_id', 'cell_id', 'sort', 'code', 'pos_prefix', 'done', 'levels'] },
   positions: { name: 'positions', columns: ['id', 'inspection_id', 'aisle_id', 'sort', 'code'] },
   levels: { name: 'levels', columns: ['id', 'inspection_id', 'n', 'ground', 'label'] },
   slot_marks: { name: 'slot_marks', columns: ['id', 'inspection_id', 'position_id', 'level_id', 'status', 'note', 'marked_at'] },
@@ -78,9 +78,9 @@ export function toRows(insp: Inspection): RowSet {
     checklist_items: [], materials: [], part_overrides: [],
   };
   insp.cells.forEach((c, ci) => {
-    out.cells.push({ id: c.id, inspection_id: id, sort: ci, code: c.code });
+    out.cells.push({ id: c.id, inspection_id: id, sort: ci, code: c.code, levels: c.levels ?? null });
     c.aisles.forEach((a, ai) => {
-      out.aisles.push({ id: a.id, inspection_id: id, cell_id: c.id, sort: ai, code: a.code, pos_prefix: a.posPrefix, done: b(a.done) });
+      out.aisles.push({ id: a.id, inspection_id: id, cell_id: c.id, sort: ai, code: a.code, pos_prefix: a.posPrefix, done: b(a.done), levels: a.levels ?? null });
       a.positions.forEach((p, pi) => out.positions.push({ id: p.id, inspection_id: id, aisle_id: a.id, sort: pi, code: p.code }));
     });
   });
@@ -109,6 +109,7 @@ const parse = <T>(v: SqlValue, fallback: T): T => {
   }
 };
 const bySort = (a: Row, b2: Row) => num(a.sort) - num(b2.sort);
+const numOrNull = (v: SqlValue): number | null => (v == null || v === '' ? null : Number(v));
 
 /** Reconstruit le dossier à partir des lignes lues en base */
 export function assemble(rows: RowSet): Inspection {
@@ -148,11 +149,13 @@ export function assemble(rows: RowSet): Inspection {
     cells: rows.cells.slice().sort(bySort).map((c) => ({
       id: str(c.id),
       code: str(c.code),
+      levels: numOrNull(c.levels),
       aisles: (aislesByCell.get(str(c.id)) ?? []).sort(bySort).map((a) => ({
         id: str(a.id),
         code: str(a.code),
         posPrefix: str(a.pos_prefix),
         done: num(a.done) === 1,
+        levels: numOrNull(a.levels),
         positions: (positionsByAisle.get(str(a.id)) ?? []).sort(bySort).map((p) => ({ id: str(p.id), code: str(p.code) })),
       })),
     })),
@@ -184,7 +187,7 @@ export function assemble(rows: RowSet): Inspection {
     customComponents: settings.customComponents ?? [],
     favorites: settings.favorites ?? [],
     renames: settings.renames ?? [],
-    last: parse(r.selection, { cellId: null, aisleId: null, posId: null, levelIds: [], marker: '', sides: [] }),
+    last: { cellId: null, aisleId: null, posId: null, posIds: [], levelIds: [], marker: '', sides: [], ...parse(r.selection, {}) },
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
   };

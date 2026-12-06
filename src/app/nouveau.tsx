@@ -11,7 +11,7 @@ export default function NewDossierScreen() {
       withStructure
       submitLabel="Créer le dossier"
       onSubmit={async (v, s) => {
-        const insp = createInspection({ ...v, nbLevels: s.nbLevels, aisleCounts: s.aisleCounts });
+        const insp = createInspection({ ...v, nbLevels: s.nbLevels, aisleCounts: s.aisleCounts, levelCounts: s.levelCounts });
         await insertInspection(db, insp);
         router.replace(`/dossier/${insp.id}/inspection`);
       }}

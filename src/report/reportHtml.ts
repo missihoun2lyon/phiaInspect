@@ -5,7 +5,7 @@
 import { DEFAULT_MISSION, DEFORMATION_THRESHOLDS, SEVERITIES, SEVERITY_LABEL, TERMINOLOGY } from '../domain/catalogues';
 import { defectText, actionText, findingRef, locAtCapture, locText } from '../domain/findings';
 import { levelLabel, materialOf, sortedLevels } from '../domain/inspection';
-import { computeStats, partsList, synthesis, type SynthRow } from '../domain/stats';
+import { cellLevelsText, computeStats, partsList, synthesis, type SynthRow } from '../domain/stats';
 import type { Finding, Inspection } from '../domain/types';
 import { esc, fmtDate, fmtDateTime, pad, plural, todayStr } from '../domain/utils';
 import { LOGO_DATA_URI } from './logo';
@@ -19,6 +19,26 @@ export interface ReportOptions {
 }
 
 const p = (t: string | undefined) => (t && t.trim() ? `<p>${esc(t.trim())}</p>` : '');
+
+/** Texte placé dans une règle CSS content: "…" */
+const cssString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '\\A ')}"`;
+
+/**
+ * Pied de page répété sur chaque page (sauf la page de garde, qui a déjà le sien) :
+ * référence du rapport à gauche, mention légale au centre, numéro de page à droite.
+ * Rendu par Chrome (Android, version web) ; l'impression d'iOS ignore ces zones de marge.
+ */
+function pageFooterCss(insp: Inspection): string {
+  const ref = insp.meta.reportRef ? `PHIATEC · N/Réf.\n${insp.meta.reportRef}` : insp.ref ? `PHIATEC · Affaire\n${insp.ref}` : 'PHIATEC';
+  const left = ref;
+  const box = 'font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:7pt;color:#5A5B79;';
+  return `@page{
+    @bottom-left{content:${cssString(left)};white-space:pre;${box}text-align:left;vertical-align:top;padding-top:3mm;width:48mm}
+    @bottom-center{content:${cssString(insp.meta.footer || '')};${box}text-align:center;vertical-align:top;padding-top:3mm}
+    @bottom-right{content:"Page " counter(page) " / " counter(pages);${box}text-align:right;vertical-align:top;padding-top:3mm;width:28mm}
+  }
+  @page:first{@bottom-left{content:none}@bottom-center{content:none}@bottom-right{content:none}}`;
+}
 
 function countTable(rows: SynthRow[]): string {
   return `<table class="rp-t"><thead><tr><th></th>${SEVERITIES.map((v) => `<th class="num">${v.label}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${rows
@@ -82,12 +102,14 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
 
     <section class="rp-section"><h2><span>1</span>Objet et contexte</h2>${p(r.scope) || '<p class="rp-small">Objet de la mission à rédiger.</p>'}</section>
     <section class="rp-section flow"><h2><span>2</span>Référentiel</h2>${p(r.referential)}</section>
-    <section class="rp-section flow"><h2><span>3</span>Terminologie</h2><p class="rp-small">Désignations d'après les recommandations INRS ED 771.</p><ol class="rp-terms">${TERMINOLOGY.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></section>
+    <section class="rp-section flow"><h2><span>3</span>Terminologie</h2><p class="rp-small">Désignations d'après les recommandations INRS ED 771.</p>${
+      r.termImageId && opts.photos[r.termImageId] ? `<figure class="rp-termfig"><img src="${opts.photos[r.termImageId]}" alt="Schéma de terminologie des rayonnages"></figure>` : ''
+    }<ol class="rp-terms">${TERMINOLOGY.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></section>
 
     <section class="rp-section"><h2><span>4</span>Contenu et périmètre de la prestation</h2>
-      <table class="rp-t"><thead><tr><th>Cellule</th><th>Allées</th><th class="num">Allées terminées</th><th class="num">Positions relevées</th><th class="num">Éléments défectueux</th></tr></thead><tbody>
-      ${insp.cells.map((c) => `<tr><td>${esc(c.code)}</td><td>${c.aisles.length ? `${esc(c.aisles[0].code)}${c.aisles.length > 1 ? ' à ' + esc(c.aisles[c.aisles.length - 1].code) : ''} (${c.aisles.length})` : '—'}</td><td class="num">${c.aisles.filter((a) => a.done).length} / ${c.aisles.length}</td><td class="num">${c.aisles.reduce((n, a) => n + a.positions.length, 0)}</td><td class="num">${insp.findings.filter((f) => f.cellId === c.id).length}</td></tr>`).join('')}</tbody></table>
-      <p class="rp-small">Niveaux : ${sortedLevels(insp).map((l) => esc(levelLabel(insp, l))).join(', ')}. Une allée est dite terminée lorsque l'intervenant l'a déclarée comme telle.</p>
+      <table class="rp-t"><thead><tr><th>Cellule</th><th>Allées</th><th class="num">Niveaux hors sol</th><th class="num">Allées terminées</th><th class="num">Positions relevées</th><th class="num">Éléments défectueux</th></tr></thead><tbody>
+      ${insp.cells.map((c) => `<tr><td>${esc(c.code)}</td><td>${c.aisles.length ? `${esc(c.aisles[0].code)}${c.aisles.length > 1 ? ' à ' + esc(c.aisles[c.aisles.length - 1].code) : ''} (${c.aisles.length})` : '—'}</td><td class="num">${esc(cellLevelsText(insp, c))}</td><td class="num">${c.aisles.filter((a) => a.done).length} / ${c.aisles.length}</td><td class="num">${c.aisles.reduce((n, a) => n + a.positions.length, 0)}</td><td class="num">${insp.findings.filter((f) => f.cellId === c.id).length}</td></tr>`).join('')}</tbody></table>
+      <p class="rp-small">Niveaux du dossier : ${sortedLevels(insp).map((l) => esc(levelLabel(insp, l))).join(', ')}. Une allée est dite terminée lorsque l'intervenant l'a déclarée comme telle.</p>
       <h3>Identification des rayonnages vérifiés</h3>
       <dl class="rp-kv"><dt>Fabricant</dt><dd>${esc(inst.manufacturer || '—')}</dd><dt>Modèle ou type</dt><dd>${esc(inst.model || '—')}</dd><dt>Configuration</dt><dd>${esc(inst.config || '—')}</dd>${inst.components ? `<dt>Caractéristiques</dt><dd>${esc(inst.components)}</dd>` : ''}</dl>
       ${insp.materials.length ? `<table class="rp-t" style="margin-top:8px"><thead><tr><th>Repère</th><th>Désignation du matériel</th><th>Section des profils</th><th>Dimensions</th><th>Finition</th></tr></thead><tbody>${insp.materials.map((m) => `<tr><td><b>${esc(m.code)}</b></td><td>${esc(m.label)}</td><td>${esc(m.section || '—')}</td><td>${esc(m.dims || '—')}</td><td>${esc(m.finish || '—')}</td></tr>`).join('')}</tbody></table>` : ''}
@@ -140,5 +162,5 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
     </section>
   </article>`;
 
-  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rapport ${esc(insp.client.name)}</title><style>${REPORT_CSS}</style></head><body>${body}</body></html>`;
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rapport ${esc(insp.client.name)}</title><style>${REPORT_CSS}${pageFooterCss(insp)}</style></head><body>${body}</body></html>`;
 }

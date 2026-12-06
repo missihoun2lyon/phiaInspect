@@ -8,9 +8,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ACTIONS, DEFECTS, MAX_PHOTOS_PER_FINDING, MAX_QUICK, SEVERITIES, SIDES, UNITS } from '../../../domain/catalogues';
 import {
-  addFinding, codesToParts, draftFromFinding, findingRef, locCodes, newDraft, removeFinding, suggestSeverity, updateFinding, validateDraft, type FindingDraft,
+  addFindings, codesToParts, draftFromFinding, findingRef, locCodes, newDraft, removeFinding, suggestSeverity, updateFinding, validateDraft, type FindingDraft,
 } from '../../../domain/findings';
-import { allAisles, allComponents, findAisle, levelLabel, sortedLevels } from '../../../domain/inspection';
+import { allAisles, allComponents, findAisle, levelLabel, levelsForAisle } from '../../../domain/inspection';
 import { useDossierStore, useInspection } from '../../../state/dossierStore';
 import { Button, Card, Chip, Chips, Empty, Field, Label, Row } from '../../../ui/components';
 import { confirm, inform } from '../../../ui/dialogs';
@@ -69,7 +69,9 @@ export default function FindingScreen() {
 
   const quick = draft.component && !insp.quick.includes(draft.component) ? insp.quick.concat(draft.component) : insp.quick;
   const hit = findAisle(insp, draft.aisleId);
-  const levels = sortedLevels(insp);
+  const levels = levelsForAisle(insp, hit?.cell, hit?.aisle);
+  const posCodes = hit ? hit.aisle.positions.filter((p) => draft.posIds.includes(p.id)).map((p) => p.code) : [];
+  const many = isNew && draft.posIds.length > 1;
 
   const addPhotos = async (source: 'camera' | 'library') => {
     const room = MAX_PHOTOS_PER_FINDING - draft.photoIds.length;
@@ -107,7 +109,8 @@ export default function FindingScreen() {
     let removed: string[] = [];
     mutate((d) => {
       if (isNew) {
-        label = findingRef(addFinding(d, draft));
+        const created = addFindings(d, draft);
+        label = created.length > 1 ? `${findingRef(created[0])} à ${findingRef(created[created.length - 1])}` : findingRef(created[0]);
       } else if (params.findingId) {
         const r = updateFinding(d, params.findingId, draft);
         if (r) { label = findingRef(r.finding); removed = r.removedPhotos; }
@@ -117,7 +120,7 @@ export default function FindingScreen() {
     // Photos retirées du constat, y compris celles prises puis retirées pendant cette saisie
     const dropped = removed.concat(addedPhotos.current.filter((p) => !draft.photoIds.includes(p)));
     if (dropped.length) await discardPhotos(dropped);
-    toast(`Constat ${label} ${isNew ? 'enregistré' : 'mis à jour'}.`);
+    toast(many ? `${draft.posIds.length} constats enregistrés (${label}), un par travée.` : `Constat ${label} ${isNew ? 'enregistré' : 'mis à jour'}.`);
     router.back();
   };
 
@@ -148,7 +151,12 @@ export default function FindingScreen() {
           <Row>
             <View style={{ flex: 1 }}>
               <Text style={font.small}>Localisation</Text>
-              <Text style={styles.loc}>{codesToParts(locCodes(insp, draft), draft).join('  ›  ')}</Text>
+              <Text style={styles.loc}>
+                {many && hit
+                  ? [hit.cell.code, hit.aisle.code, posCodes.join(', '), ...codesToParts(locCodes(insp, draft), draft).slice(3)].join('  ›  ')
+                  : codesToParts(locCodes(insp, draft), draft).join('  ›  ')}
+              </Text>
+              {many ? <Text style={font.small}>Un constat sera créé pour chacune des {draft.posIds.length} travées, avec les mêmes informations et photos.</Text> : null}
             </View>
             <Button label={showLoc ? 'Replier' : 'Modifier'} onPress={() => setShowLoc(!showLoc)} />
           </Row>
@@ -158,13 +166,26 @@ export default function FindingScreen() {
               <Chips scroll>
                 {allAisles(insp).map(({ cell, aisle }) => (
                   <Chip key={aisle.id} small label={`${cell.code} › ${aisle.code}`} on={aisle.id === draft.aisleId}
-                    onPress={() => setDraft({ ...draft, cellId: cell.id, aisleId: aisle.id, posId: aisle.positions[0]?.id ?? null })} />
+                    onPress={() => {
+                      const first = aisle.positions[0]?.id ?? null;
+                      const keep = levelsForAisle(insp, cell, aisle).map((l) => l.id);
+                      setDraft({ ...draft, cellId: cell.id, aisleId: aisle.id, posId: first, posIds: first ? [first] : [], levelIds: draft.levelIds.filter((id) => keep.includes(id)) });
+                    }} />
                 ))}
               </Chips>
-              <Label>Position</Label>
+              <Label>{isNew ? 'Travées (plusieurs possibles)' : 'Position'}</Label>
               {hit?.aisle.positions.length ? (
                 <Chips scroll>
-                  {hit.aisle.positions.map((p) => <Chip key={p.id} small label={p.code} on={p.id === draft.posId} onPress={() => set('posId', p.id)} />)}
+                  {hit.aisle.positions.map((p) => (
+                    <Chip key={p.id} small label={p.code} on={draft.posIds.includes(p.id)} onPress={() => {
+                      if (!isNew) { setDraft({ ...draft, posId: p.id, posIds: [p.id] }); return; }
+                      const next = draft.posIds.includes(p.id) ? draft.posIds.filter((x) => x !== p.id) : draft.posIds.concat(p.id);
+                      if (!next.length) return;
+                      // Les constats sont créés dans l'ordre de l'allée
+                      const ordered = hit.aisle.positions.map((q) => q.id).filter((id) => next.includes(id));
+                      setDraft({ ...draft, posId: ordered[0], posIds: ordered });
+                    }} />
+                  ))}
                 </Chips>
               ) : <Text style={font.small}>Aucune position dans cette allée.</Text>}
               <Label>Niveaux concernés</Label>

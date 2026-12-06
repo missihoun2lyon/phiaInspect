@@ -2,7 +2,7 @@
 export const REPORT_CSS = `
 :root{--navy-900:#17147A;--navy-800:#1C1894;--blue-600:#3836C2;--sky-100:#EAEAFB;--muted:#5A5B79;--line:#DADBEA;
   --green:#1B8A57;--orange:#D98A06;--red:#C62828}
-@page{size:A4;margin:16mm 14mm 18mm}
+@page{size:A4;margin:16mm 14mm 22mm}
 *{box-sizing:border-box}
 html,body{margin:0;background:#fff}
 body{font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111C2D;font-size:10.5pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -29,7 +29,10 @@ h1,h2,h3,p{margin:0}
 .rp-section > h2 span{color:var(--blue-600);margin-right:8px}
 .rp-section h3{font-size:11pt;color:var(--navy-800);margin:14px 0 6px;break-after:avoid}
 .rp-section p{margin:0 0 8px;white-space:pre-line}
-.rp-terms{columns:2;font-size:9.5pt}
+.rp-terms{columns:2;column-gap:28px;font-size:9.5pt}
+.rp-termfig{margin:6px 0 10px;text-align:center;break-inside:avoid}
+.rp-termfig img{max-width:100%;max-height:100mm;object-fit:contain}
+.rp-termfig + .rp-terms{break-inside:avoid}
 .rp-t{width:100%;border-collapse:collapse;font-size:8.6pt;margin:6px 0 10px}
 .rp-t thead{display:table-header-group}
 .rp-t tr{break-inside:avoid;page-break-inside:avoid}

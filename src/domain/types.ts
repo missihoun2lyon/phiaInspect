@@ -26,12 +26,16 @@ export interface Aisle {
   posPrefix: string;
   /** Déclarée terminée par l'inspecteur */
   done: boolean;
+  /** Nombre de niveaux hors sol propre à l'allée ; null = celui de la cellule */
+  levels: number | null;
   positions: Position[];
 }
 
 export interface Cell {
   id: string;
   code: string;
+  /** Nombre de niveaux hors sol de la cellule ; null = tous les niveaux du dossier */
+  levels: number | null;
   aisles: Aisle[];
 }
 
@@ -137,6 +141,8 @@ export interface ReportTexts {
   validated: boolean;
   validatedBy: string;
   validatedAt: string;
+  /** Photo du schéma de terminologie (section 3), choisie par l'inspecteur ; vide = aucun schéma */
+  termImageId: string;
 }
 
 export interface InstallInfo {
@@ -161,7 +167,10 @@ export interface ReportMeta {
 export interface Selection {
   cellId: string | null;
   aisleId: string | null;
+  /** Position active (celle du schéma et des constats affichés) */
   posId: string | null;
+  /** Sélection de plusieurs travées de la même allée ; vide = seulement posId */
+  posIds: string[];
   levelIds: string[];
   marker: string;
   sides: string[];

@@ -18,6 +18,8 @@ export interface DossierValues {
 export interface StructureValues {
   nbLevels: number;
   aisleCounts: number[];
+  /** Niveaux hors sol de chaque cellule */
+  levelCounts: number[];
 }
 
 interface Props {
@@ -39,6 +41,8 @@ export function DossierForm({ initial, withStructure, submitLabel, onSubmit }: P
   const [nbLevels, setNbLevels] = useState('5');
   const [nbCells, setNbCells] = useState('1');
   const [aisles, setAisles] = useState<string[]>(['1']);
+  // Niveaux par cellule : vide = valeur par défaut
+  const [cellLevels, setCellLevels] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -54,9 +58,11 @@ export function DossierForm({ initial, withStructure, submitLabel, onSubmit }: P
     setBusy(true);
     try {
       const trimmed = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()])) as unknown as DossierValues;
+      const def = clampInt(nbLevels, 0, 20, 5);
       await onSubmit(trimmed, {
-        nbLevels: clampInt(nbLevels, 0, 20, 5),
+        nbLevels: def,
         aisleCounts: Array.from({ length: cells }, (_x, i) => clampInt(aisles[i] ?? '1', 0, 200, 1)),
+        levelCounts: Array.from({ length: cells }, (_x, i) => (cellLevels[i]?.trim() ? clampInt(cellLevels[i], 0, 20, def) : def)),
       });
     } finally {
       setBusy(false);
@@ -80,16 +86,34 @@ export function DossierForm({ initial, withStructure, submitLabel, onSubmit }: P
           <Text style={font.small}>
             Déclarez seulement les cellules et le nombre d'allées. Les positions se créent pendant l'inspection, devant le rayonnage. Tout reste modifiable.
           </Text>
-          <Field label="Niveaux de lisses (hors sol)" value={nbLevels} onChangeText={setNbLevels} keyboardType="number-pad" />
           <Field label="Nombre de cellules" value={nbCells} onChangeText={setNbCells} keyboardType="number-pad" />
+          <Field
+            label="Nombre de niveaux (hors sol)"
+            hint="Valeur proposée pour chaque cellule. Si une cellule ou une allée en a moins ou plus, changez-la ci-dessous ou plus tard dans l'onglet Site."
+            value={nbLevels}
+            onChangeText={setNbLevels}
+            keyboardType="number-pad"
+          />
           {Array.from({ length: cells }, (_x, i) => (
-            <Field
-              key={i}
-              label={`Allées de la cellule C${i + 1}`}
-              value={aisles[i] ?? '1'}
-              keyboardType="number-pad"
-              onChangeText={(t) => setAisles((a) => { const n = a.slice(); n[i] = t; return n; })}
-            />
+            <View key={i} style={{ flexDirection: 'row', gap: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label={`Cellule C${i + 1} : allées`}
+                  value={aisles[i] ?? '1'}
+                  keyboardType="number-pad"
+                  onChangeText={(t) => setAisles((a) => { const n = a.slice(); n[i] = t; return n; })}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="niveaux hors sol"
+                  value={cellLevels[i] ?? ''}
+                  placeholder={nbLevels}
+                  keyboardType="number-pad"
+                  onChangeText={(t) => setCellLevels((a) => { const n = a.slice(); n[i] = t; return n; })}
+                />
+              </View>
+            </View>
           ))}
         </Card>
       ) : null}
