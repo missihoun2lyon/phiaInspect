@@ -60,9 +60,11 @@ export function describeChange(prev: Inspection, next: Inspection): string {
 }
 
 /**
- * État à remettre en place. Le compteur de constats ne recule jamais : un numéro déjà attribué
- * (et peut-être déjà cité, ou porté par une photo) n'est jamais redonné à un autre constat.
+ * État à remettre en place, tel qu'il était, compteur de constats compris : annuler l'ajout du N°012
+ * rend le numéro 12, pour éviter un trou dans le registre. Sans risque de doublon : toute nouvelle
+ * action vide la pile « rétablir », donc le N°012 annulé ne peut plus revenir à côté d'un nouveau N°012.
+ * (Supprimer un constat, lui, ne rend pas son numéro : voir removeFinding.)
  */
-export function restoredState(target: Inspection, current: Inspection): Inspection {
-  return target.seq >= current.seq ? target : { ...target, seq: current.seq };
+export function restoredState(target: Inspection, _current: Inspection): Inspection {
+  return target;
 }

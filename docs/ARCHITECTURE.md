@@ -60,7 +60,8 @@ sinon le statut posé à la main (« sans anomalie » ou « incomplet »), sinon
 
 Annuler / rétablir (`src/domain/history.ts`) : `mutate` garde l'état précédent (40 au plus) quand le contenu
 du dossier change ; un simple changement de sélection ne compte pas. Les états partagent leurs parties communes
-(Immer), la mémoire reste faible. Le compteur de constats ne recule pas. Une photo encore présente dans un état
+(Immer), la mémoire reste faible. Annuler l'ajout d'un constat rend son numéro (pas de trou) ; toute nouvelle
+action vidant la pile « rétablir », un même numéro ne peut pas désigner deux constats. Une photo encore présente dans un état
 annulable n'est pas effacée ; les photos devenues inutiles partent à la prochaine ouverture du dossier.
 Une ligne rendue par « Annuler » perd sa trace dans `tombstones`, pour que la synchronisation ne l'efface pas.
 

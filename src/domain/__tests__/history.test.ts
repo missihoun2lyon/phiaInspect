@@ -34,14 +34,25 @@ test('le libellé dit ce qui sera annulé', () => {
   expect(describeChange(i, e)).toBe("statut d'emplacement");
 });
 
-test('annuler un ajout ne redonne pas le numéro du constat', () => {
+test('annuler un ajout rend le numéro : pas de trou dans le registre', () => {
   const i = base();
   const a = withFinding(i);
   const back = restoredState(i, a);
   expect(back.findings).toHaveLength(0);
-  expect(back.seq).toBe(1);
+  expect(back.seq).toBe(0);
   const again = withFinding(back);
-  expect(again.findings[0].num).toBe(2);
+  expect(again.findings[0].num).toBe(1);
+  // Rétablir rend le constat annulé avec son numéro d'origine
+  expect(restoredState(a, back).findings[0].num).toBe(1);
+});
+
+test('annuler une suppression rend le constat avec son numéro, sans toucher au compteur', () => {
+  const a = withFinding(withFinding(base()));
+  const b = produce(a, (d) => { removeFinding(d, d.findings[1].id); });
+  expect(b.seq).toBe(2);
+  const back = restoredState(a, b);
+  expect(back.findings.map((f) => f.num)).toEqual([1, 2]);
+  expect(withFinding(back).findings[2].num).toBe(3);
 });
 
 test('une ligne rendue par « Annuler » est repérée pour effacer sa trace de suppression', () => {
