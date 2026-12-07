@@ -28,12 +28,28 @@ Les fonctions utilisées par ces règles sont dans le schéma `private`, non exp
 
 ## Ajouter une personne à l'équipe
 
+1. Ajouter l'adresse à la liste (SQL Editor) :
+
 ```sql
 insert into public.allowed_emails (email, role, full_name)
 values ('prenom.nom@exemple.fr', 'inspecteur', 'Prénom Nom');
 ```
 
-La personne crée ensuite son compte depuis l'app avec cette adresse.
+2. Authentication → Users → Add user → Create new user : l'adresse, un mot de passe provisoire, « Auto Confirm User ».
+   Le rôle est attribué à la création du compte d'après la liste. La personne change son mot de passe dans l'app
+   (Compte → Changer mon mot de passe).
+
+L'inscription libre est coupée (Authentication → Sign In / Providers → « Allow new users to sign up » désactivé) :
+l'application ne propose que la connexion. Aucun mail n'est envoyé, le service d'envoi par défaut de Supabase
+n'étant pas fait pour un usage réel. Mot de passe oublié : le responsable en donne un nouveau depuis Authentication → Users.
+
+## Synchronisation (côté application)
+
+Voir `src/sync/engine.ts`. Envoi des lignes notées dans la file `outbox` de l'appareil, puis réception de tout ce
+qui a changé depuis le dernier passage (curseur `server_updated_at`, puis `id`). Une suppression est une marque
+`deleted_at`. La sélection de l'inspecteur (case touchée) n'est jamais envoyée. Les dossiers de démonstration
+restent sur l'appareil. Photos : stockage privé `photos/<dossier>/<fichier>`, ligne dans `public.photos`.
+Numéros de constat pris en même temps sur deux appareils : le constat relevé en premier garde le sien.
 
 ## Migrations
 

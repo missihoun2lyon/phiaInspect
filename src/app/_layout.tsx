@@ -3,6 +3,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DATABASE_NAME, initDatabase } from '../data/db';
+import { SyncBridge } from '../features/sync/SyncBridge';
 import { OneTabGate } from '../ui/OneTabGate';
 import { colors } from '../ui/theme';
 
@@ -12,6 +13,7 @@ export default function RootLayout() {
       <OneTabGate>
         <SQLiteProvider databaseName={DATABASE_NAME} onInit={initDatabase}>
           <StatusBar style="light" />
+          <SyncBridge />
           <Stack
             screenOptions={{
               headerStyle: { backgroundColor: colors.navy900 },
@@ -23,6 +25,7 @@ export default function RootLayout() {
           >
             <Stack.Screen name="index" options={{ title: 'Phiainspect' }} />
             <Stack.Screen name="nouveau" options={{ title: 'Nouveau dossier', presentation: 'modal' }} />
+            <Stack.Screen name="compte" options={{ title: 'Compte et synchronisation' }} />
             <Stack.Screen name="dossier/[id]" options={{ headerShown: false }} />
           </Stack>
         </SQLiteProvider>

@@ -44,6 +44,8 @@ interface DossierState {
   redoStack: { state: Inspection; label: string }[];
 
   open: (db: SQLiteDatabase, id: string) => Promise<void>;
+  /** Relit le dossier ouvert depuis la base (changements reçus d'un autre appareil). Vide l'historique d'annulation. */
+  reload: () => Promise<void>;
   close: () => Promise<void>;
   mutate: (recipe: (draft: Inspection) => void) => void;
   /** Annule la dernière modification ; renvoie ce qui a été annulé, ou null s'il n'y avait rien */
@@ -63,6 +65,12 @@ let queue: Promise<void> = Promise.resolve();
 /** Identifiant du dernier dossier demandé : une ouverture plus ancienne qui se termine après est ignorée */
 let requested: string | null = null;
 
+/** Appelé après chaque enregistrement réussi : la synchronisation s'y abonne (sans dépendance circulaire) */
+let afterSave: (() => void) | null = null;
+export function onDossierSaved(cb: (() => void) | null): void {
+  afterSave = cb;
+}
+
 export const useDossierStore = create<DossierState>((set, get) => {
   /** Enregistre l'état courant ; les enregistrements sont mis en file pour ne jamais se chevaucher. */
   const persist = (): Promise<void> => {
@@ -73,6 +81,7 @@ export const useDossierStore = create<DossierState>((set, get) => {
         const res = await saveInspection(db, inspection, signatures);
         signatures = res.signatures;
         if (get().saveError) set({ saveError: null });
+        if (res.written) afterSave?.();
       } catch (e) {
         set({ saveError: e instanceof Error ? e.message : String(e) });
       }
@@ -120,6 +129,31 @@ export const useDossierStore = create<DossierState>((set, get) => {
         photoUris: Object.fromEntries(photos.map((p) => [p.id, p.uri])),
         status: 'ready',
       });
+    },
+
+    async reload() {
+      const { db, inspection } = get();
+      if (!db || !inspection) return;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await get().flush();
+        const before = get().inspection;
+        const loaded = await loadInspection(db, inspection.id);
+        if (!loaded) {
+          set({ status: 'missing', inspection: null, undoStack: [], redoStack: [] });
+          return;
+        }
+        // Une modification faite pendant la lecture : on recommence pour ne pas la perdre
+        if (get().inspection !== before) continue;
+        signatures = loaded.signatures;
+        const photos = await listPhotos(db, inspection.id);
+        set({
+          inspection: freeze(loaded.inspection, true),
+          photoUris: Object.fromEntries(photos.map((p) => [p.id, p.uri])),
+          undoStack: [],
+          redoStack: [],
+        });
+        return;
+      }
     },
 
     async close() {

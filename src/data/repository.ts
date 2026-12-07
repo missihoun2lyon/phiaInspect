@@ -1,6 +1,7 @@
 /**
  * Accès SQLite aux dossiers. Le reste de l'application ne connaît que des objets du domaine :
- * aucune requête SQL en dehors de ce fichier (et de photos.ts pour la table des photos).
+ * aucune requête SQL en dehors de ce fichier, de photos.ts (table des photos) et de syncRepository.ts
+ * (file d'envoi et curseurs de la synchronisation).
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Inspection, InspectionSummary } from '../domain/types';
@@ -47,9 +48,33 @@ function upsertSql(table: TableName): string {
     ON CONFLICT(id) DO UPDATE SET ${updates}`;
 }
 
-async function applyDiff(db: SQLiteDatabase, inspectionId: string, diff: RowDiff): Promise<void> {
+/**
+ * L'en-tête d'un dossier a-t-il changé pour les autres ? On compare à la ligne en base, sans la sélection
+ * (propre à chaque appareil) ni la date de mise à jour : toucher une case ne déclenche aucun envoi.
+ */
+async function headerChanged(db: SQLiteDatabase, row: Row): Promise<boolean> {
+  const before = await db.getFirstAsync<Row>('SELECT * FROM inspections WHERE id = ?', String(row.id));
+  if (!before) return true;
+  return TABLES.inspections.columns.some((c) => c !== 'selection' && c !== 'updated_at' && (before[c] ?? null) !== (row[c] ?? null));
+}
+
+const enqueueSql = 'INSERT INTO outbox (table_name, row_id, inspection_id, op) VALUES (?, ?, ?, ?)';
+
+async function applyDiff(db: SQLiteDatabase, inspectionId: string, diff: RowDiff, share: boolean): Promise<void> {
   const stamp = nowISO();
   await db.withTransactionAsync(async () => {
+    // File d'envoi vers le serveur (les dossiers de démonstration restent sur l'appareil)
+    if (share) {
+      for (const t of Object.keys(diff.upserts) as TableName[]) {
+        for (const row of diff.upserts[t] ?? []) {
+          if (t === 'inspections' && !(await headerChanged(db, row))) continue;
+          await db.runAsync(enqueueSql, t, String(row.id), inspectionId, 'upsert');
+        }
+      }
+      for (const t of Object.keys(diff.deletes) as TableName[]) {
+        for (const id of diff.deletes[t] ?? []) await db.runAsync(enqueueSql, t, id, inspectionId, 'delete');
+      }
+    }
     for (const t of Object.keys(diff.upserts) as TableName[]) {
       const rows = diff.upserts[t] ?? [];
       if (!rows.length) continue;
@@ -90,7 +115,7 @@ async function applyDiff(db: SQLiteDatabase, inspectionId: string, diff: RowDiff
  */
 export async function saveInspection(db: SQLiteDatabase, insp: Inspection, previous: Signatures): Promise<{ signatures: Signatures; written: number }> {
   const diff = diffRows(toRows(insp), previous);
-  if (diff.count) await applyDiff(db, insp.id, diff);
+  if (diff.count) await applyDiff(db, insp.id, diff, !insp.isDemo);
   return { signatures: diff.next, written: diff.count };
 }
 
@@ -102,7 +127,11 @@ export async function insertInspection(db: SQLiteDatabase, insp: Inspection): Pr
 }
 
 async function deleteInspectionRows(db: SQLiteDatabase, inspectionId: string, tombstone: boolean): Promise<void> {
+  const head = await db.getFirstAsync<{ is_demo: number }>('SELECT is_demo FROM inspections WHERE id = ?', inspectionId);
   await db.withTransactionAsync(async () => {
+    // Ce qui attendait d'être envoyé pour ce dossier n'a plus lieu d'être ; la suppression, elle, est envoyée
+    await db.runAsync('DELETE FROM outbox WHERE inspection_id = ?', inspectionId);
+    if (tombstone && head && !head.is_demo) await db.runAsync(enqueueSql, 'inspections', inspectionId, inspectionId, 'delete');
     for (const t of CHILD_TABLES) await db.runAsync(`DELETE FROM ${TABLES[t].name} WHERE inspection_id = ?`, inspectionId);
     await db.runAsync('DELETE FROM inspections WHERE id = ?', inspectionId);
     if (tombstone) {

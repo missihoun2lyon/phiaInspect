@@ -1,26 +1,63 @@
 /** Accueil : liste des dossiers enregistrés sur l'appareil. */
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { buildDemo } from '../domain/demo';
 import type { InspectionSummary } from '../domain/types';
-import { fmtDate, plural } from '../domain/utils';
+import { fmtDate, fmtDateTime, plural } from '../domain/utils';
 import { importJsonBackup } from '../data/files';
 import { deleteInspectionPhotos } from '../data/photos';
 import { deleteInspection, insertInspection, listInspections } from '../data/repository';
+import { useAuthStore } from '../state/authStore';
 import { useDossierStore } from '../state/dossierStore';
-import { Button, Card, Empty, IconButton, Note } from '../ui/components';
+import { useSyncStore } from '../state/syncStore';
+import { Button, Card, Empty, IconButton } from '../ui/components';
 import { confirm, inform } from '../ui/dialogs';
 import { colors, font, space } from '../ui/theme';
 
 const logo = require('../../assets/images/logo-phiatec.jpg');
+
+/** Bandeau de l'accueil : qui est connecté, où en est l'envoi */
+function SyncStatus() {
+  const status = useAuthStore((s) => s.status);
+  const profile = useAuthStore((s) => s.profile);
+  const email = useAuthStore((s) => s.email);
+  const { running, lastSyncAt, pending, error } = useSyncStore();
+  if (status === 'loading') return null;
+  if (status === 'signedOut') {
+    return (
+      <Pressable onPress={() => router.push('/compte')} accessibilityRole="button" style={styles.sync}>
+        <Text style={[font.body, { flex: 1 }]}>
+          <Text style={{ fontWeight: '700' }}>Non connecté.</Text> Les dossiers restent sur cet appareil seulement.
+        </Text>
+        <Text style={styles.syncLink}>Se connecter</Text>
+      </Pressable>
+    );
+  }
+  const line = running ? 'Synchronisation…'
+    : error ? 'Hors ligne'
+      : lastSyncAt ? `Synchronisé le ${fmtDateTime(lastSyncAt)}` : 'Connexion au serveur…';
+  return (
+    <Pressable onPress={() => router.push('/compte')} accessibilityRole="button" style={styles.sync}>
+      <View style={{ flex: 1 }}>
+        <Text style={font.body} numberOfLines={1}><Text style={{ fontWeight: '700' }}>{profile?.fullName || email}</Text></Text>
+        <Text style={[font.small, error ? { color: colors.orange } : null]} numberOfLines={1}>
+          {line}{pending ? ` · ${plural(pending, 'modification', 'modifications')} en attente` : ''}
+        </Text>
+      </View>
+      <Text style={styles.syncLink}>Compte</Text>
+    </Pressable>
+  );
+}
 
 export default function HomeScreen() {
   const db = useSQLiteContext();
   const [items, setItems] = useState<InspectionSummary[] | null>(null);
   const [busy, setBusy] = useState<'' | 'demo' | 'import'>('');
   const closeOpen = useDossierStore((s) => s.close);
+  const signedIn = useAuthStore((s) => s.status === 'signedIn');
+  const revision = useSyncStore((s) => s.revision);
 
   const refresh = useCallback(async () => {
     setItems(await listInspections(db));
@@ -29,8 +66,14 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void closeOpen().then(refresh);
+      if (useAuthStore.getState().status === 'signedIn') useSyncStore.getState().request(300);
     }, [closeOpen, refresh]),
   );
+
+  // Dossiers reçus ou supprimés par un autre appareil : la liste se met à jour
+  useEffect(() => {
+    if (revision) void refresh();
+  }, [revision, refresh]);
 
   const createDemo = async () => {
     setBusy('demo');
@@ -65,7 +108,9 @@ export default function HomeScreen() {
   const remove = async (item: InspectionSummary) => {
     const ok = await confirm({
       title: 'Supprimer ce dossier ?',
-      message: `${item.clientName || 'Sans nom'} : ${plural(item.findingsCount, 'constat', 'constats')} et leurs photographies seront effacés de cet appareil. Exportez-le d'abord si vous voulez le conserver.`,
+      message: signedIn && !item.isDemo
+        ? `${item.clientName || 'Sans nom'} : ${plural(item.findingsCount, 'constat', 'constats')} et leurs photographies seront effacés de cet appareil et, à la prochaine synchronisation, pour toute l'équipe.`
+        : `${item.clientName || 'Sans nom'} : ${plural(item.findingsCount, 'constat', 'constats')} et leurs photographies seront effacés de cet appareil. Exportez-le d'abord si vous voulez le conserver.`,
       okLabel: 'Supprimer',
       danger: true,
     });
@@ -73,6 +118,7 @@ export default function HomeScreen() {
     await deleteInspectionPhotos(db, item.id);
     await deleteInspection(db, item.id);
     await refresh();
+    if (signedIn) useSyncStore.getState().request(500);
   };
 
   return (
@@ -91,7 +137,7 @@ export default function HomeScreen() {
             <Button label="Importer une sauvegarde" icon="download-outline" style={{ flex: 1 }} busy={busy === 'import'} onPress={importBackup} />
             <Button label="Démonstration" icon="school-outline" style={{ flex: 1 }} busy={busy === 'demo'} onPress={createDemo} />
           </View>
-          <Note>Les dossiers sont enregistrés sur cet appareil. En attendant la synchronisation, exportez une sauvegarde JSON à la fin de chaque intervention.</Note>
+          <SyncStatus />
           <Text style={[font.h2, { marginTop: space.sm }]}>Dossiers</Text>
         </View>
       }
@@ -121,4 +167,9 @@ const styles = StyleSheet.create({
   logo: { width: 180, height: 90 },
   item: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.md },
   tag: { fontSize: 12, color: colors.orange, fontWeight: '700' },
+  sync: {
+    flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 10,
+    borderWidth: 1, borderColor: colors.sky300, backgroundColor: colors.sky50,
+  },
+  syncLink: { color: colors.navy800, fontWeight: '700' },
 });

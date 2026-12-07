@@ -89,3 +89,59 @@ export async function photoAsDataUri(record: PhotoRecord, _forReport: boolean): 
 export async function photosAsDataUris(records: PhotoRecord[], _forReport: boolean): Promise<Record<string, ExportedPhoto>> {
   return Object.fromEntries(records.filter((r) => r.uri).map((r) => [r.id, { name: r.fileName, data: r.uri }]));
 }
+
+/* ------------------------------------------------------------ Synchronisation des photos */
+
+export interface PhotoMeta {
+  id: string;
+  inspectionId: string;
+  fileName: string;
+  originalName: string;
+  width: number | null;
+  height: number | null;
+  createdAt: string;
+}
+
+export async function unsyncedPhotos(db: SQLiteDatabase): Promise<PhotoMeta[]> {
+  const rows = await db.getAllAsync<{ id: string; inspection_id: string; file_name: string; original_name: string; width: number | null; height: number | null; created_at: string }>(
+    `SELECT p.id, p.inspection_id, p.file_name, p.original_name, p.width, p.height, p.created_at FROM photos p
+     JOIN inspections i ON i.id = p.inspection_id WHERE p.synced = 0 AND i.is_demo = 0`,
+  );
+  return rows.map((r) => ({ id: r.id, inspectionId: r.inspection_id, fileName: r.file_name, originalName: r.original_name, width: r.width, height: r.height, createdAt: r.created_at }));
+}
+
+/** Contenu d'une photo à envoyer : la data URI gardée en base, décodée */
+export async function photoBytes(meta: PhotoMeta, db?: SQLiteDatabase): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  if (!db) return null;
+  const row = await db.getFirstAsync<{ data_uri: string | null }>('SELECT data_uri FROM photos WHERE id = ?', meta.id);
+  const m = row?.data_uri?.match(/^data:([^;]+);base64,(.+)$/);
+  if (!m) return null;
+  const bin = atob(m[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, contentType: m[1] };
+}
+
+export async function markPhotoSynced(db: SQLiteDatabase, id: string): Promise<void> {
+  await db.runAsync('UPDATE photos SET synced = 1 WHERE id = ?', id);
+}
+
+export async function downloadPhoto(db: SQLiteDatabase, meta: PhotoMeta, url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Photo ${meta.id} : téléchargement refusé (${res.status})`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const type = meta.fileName.endsWith('.png') ? 'image/png' : meta.fileName.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+  const data = `data:${type};base64,${btoa(bin)}`;
+  await db.runAsync(
+    'INSERT OR REPLACE INTO photos (id, inspection_id, file_name, original_name, width, height, created_at, data_uri, synced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
+    meta.id, meta.inspectionId, meta.fileName, meta.originalName, meta.width, meta.height, meta.createdAt, data,
+  );
+  return data;
+}
+
+export async function localPhotoIds(db: SQLiteDatabase): Promise<Set<string>> {
+  const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM photos');
+  return new Set(rows.map((r) => r.id));
+}

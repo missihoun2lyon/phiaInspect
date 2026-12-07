@@ -100,4 +100,17 @@ export const MIGRATIONS: readonly string[] = [
   /* 4 : nombre de niveaux propre à une travée (NULL = celui de son allée) */ `
   ALTER TABLE positions ADD COLUMN levels INTEGER;
   `,
+  /*
+   * 5 : synchronisation avec Supabase.
+   * outbox : lignes modifiées sur cet appareil et pas encore envoyées (op 'upsert' ou 'delete').
+   * sync_state : curseurs de réception par table et compte connecté.
+   * photos.synced : 1 quand le fichier est dans le stockage en ligne.
+   */ `
+  CREATE TABLE outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, table_name TEXT NOT NULL, row_id TEXT NOT NULL, inspection_id TEXT NOT NULL, op TEXT NOT NULL
+  );
+  CREATE INDEX idx_outbox_row ON outbox(table_name, row_id);
+  CREATE TABLE sync_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+  ALTER TABLE photos ADD COLUMN synced INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

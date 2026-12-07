@@ -109,3 +109,17 @@ Une photo partagée par plusieurs constats n'est imprimée qu'une fois dans l'an
 - le CSV, le rapport, et un essai de charge à 1 000 constats sur 1 890 positions.
 
 Ce qui n'est pas testé automatiquement : les écrans eux-mêmes, la caméra, l'impression PDF sur un vrai téléphone.
+
+## Comptes et synchronisation
+
+- `src/sync/client.ts` : client Supabase (adresse et clé publique ; jamais la clé secrète).
+- `src/state/authStore.ts` : session gardée sur l'appareil (connexion par adresse et mot de passe, comptes créés
+  par le responsable dans Supabase), profil et rôle.
+- `src/data/syncRepository.ts` : file d'envoi `outbox` (remplie par `saveInspection` à chaque enregistrement),
+  curseurs `sync_state`, écriture des lignes reçues sans repasser par la file.
+- `src/sync/engine.ts` : un passage = envoi, réception, photos. Testé de bout en bout entre deux appareils
+  (`src/sync/__tests__/engine.test.ts`, bases SQLite réelles et faux serveur).
+- `src/state/syncStore.ts` : déclenche les passages (connexion, ouverture, retour au premier plan, 4 s après
+  un enregistrement, bouton) et recharge le dossier ouvert si un autre appareil l'a modifié.
+
+L'application marche sans compte et sans réseau, comme avant : la synchronisation s'ajoute quand on est connecté.

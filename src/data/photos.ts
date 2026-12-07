@@ -124,3 +124,55 @@ export async function photosAsDataUris(records: PhotoRecord[], forReport: boolea
   }
   return out;
 }
+
+/* ------------------------------------------------------------ Synchronisation des photos */
+
+export interface PhotoMeta {
+  id: string;
+  inspectionId: string;
+  fileName: string;
+  originalName: string;
+  width: number | null;
+  height: number | null;
+  createdAt: string;
+}
+
+const contentTypeOf = (fileName: string) => (fileName.endsWith('.png') ? 'image/png' : fileName.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+
+/** Photos pas encore envoyées dans le stockage en ligne (hors dossiers de démonstration) */
+export async function unsyncedPhotos(db: SQLiteDatabase): Promise<PhotoMeta[]> {
+  const rows = await db.getAllAsync<{ id: string; inspection_id: string; file_name: string; original_name: string; width: number | null; height: number | null; created_at: string }>(
+    `SELECT p.id, p.inspection_id, p.file_name, p.original_name, p.width, p.height, p.created_at FROM photos p
+     JOIN inspections i ON i.id = p.inspection_id WHERE p.synced = 0 AND i.is_demo = 0`,
+  );
+  return rows.map((r) => ({ id: r.id, inspectionId: r.inspection_id, fileName: r.file_name, originalName: r.original_name, width: r.width, height: r.height, createdAt: r.created_at }));
+}
+
+/** Contenu d'une photo à envoyer */
+export async function photoBytes(meta: PhotoMeta, _db?: SQLiteDatabase): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  const file = photoFile(meta.fileName);
+  if (!file.exists) return null;
+  return { bytes: await file.bytes(), contentType: contentTypeOf(meta.fileName) };
+}
+
+export async function markPhotoSynced(db: SQLiteDatabase, id: string): Promise<void> {
+  await db.runAsync('UPDATE photos SET synced = 1 WHERE id = ?', id);
+}
+
+/** Télécharge une photo envoyée par un autre appareil (adresse signée, valable quelques minutes) */
+export async function downloadPhoto(db: SQLiteDatabase, meta: PhotoMeta, url: string): Promise<string> {
+  const file = photoFile(meta.fileName);
+  if (file.exists) file.delete();
+  await File.downloadFileAsync(url, file);
+  await db.runAsync(
+    'INSERT OR REPLACE INTO photos (id, inspection_id, file_name, original_name, width, height, created_at, synced) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
+    meta.id, meta.inspectionId, meta.fileName, meta.originalName, meta.width, meta.height, meta.createdAt,
+  );
+  return file.uri;
+}
+
+/** Identifiants des photos présentes sur l'appareil */
+export async function localPhotoIds(db: SQLiteDatabase): Promise<Set<string>> {
+  const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM photos');
+  return new Set(rows.map((r) => r.id));
+}

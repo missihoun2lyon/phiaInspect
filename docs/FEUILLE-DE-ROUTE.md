@@ -22,6 +22,13 @@ sauvegarde JSON compatible, export CSV, dossier de démonstration.
 - Annexe photo sans doublon quand une photo sert à plusieurs constats.
 - Annuler et rétablir (40 étapes), flèches en haut à droite de chaque onglet du dossier.
 
+## Comptes et synchronisation (07/12/2026), faits
+
+- Connexion par adresse et mot de passe (comptes créés dans Supabase), écran Compte : état de la synchronisation,
+  changement de mot de passe, déconnexion, demande de suppression du compte.
+- Synchronisation des dossiers, constats, statuts et photos entre téléphones et version web.
+- Reste : affecter un dossier à un inspecteur depuis l'app (aujourd'hui en SQL, table `inspection_members`).
+
 ## À décider
 
 - Regrouper dans le rapport les constats identiques d'une même allée (« T01 à T04, T06 à T08 » sur une ligne).
