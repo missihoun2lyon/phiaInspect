@@ -24,7 +24,18 @@ function SyncStatus() {
   const profile = useAuthStore((s) => s.profile);
   const email = useAuthStore((s) => s.email);
   const { running, lastSyncAt, pending, error } = useSyncStore();
+  const must = useAuthStore((s) => s.mustChangePassword);
   if (status === 'loading') return null;
+  if (status === 'signedIn' && must) {
+    return (
+      <Pressable onPress={() => router.push('/compte')} accessibilityRole="button" style={[styles.sync, { borderColor: colors.orange }]}>
+        <Text style={[font.body, { flex: 1 }]}>
+          <Text style={{ fontWeight: '700' }}>Choisissez votre mot de passe.</Text> Vous êtes connecté par le lien reçu par mail.
+        </Text>
+        <Text style={styles.syncLink}>Choisir</Text>
+      </Pressable>
+    );
+  }
   if (status === 'signedOut') {
     return (
       <Pressable onPress={() => router.push('/compte')} accessibilityRole="button" style={styles.sync}>

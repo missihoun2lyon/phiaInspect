@@ -5,7 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { AUTH_STORAGE_KEY, supabase } from '../sync/client';
+import { AUTH_STORAGE_KEY, OPENED_FROM_RECOVERY, supabase } from '../sync/client';
 
 export type Role = 'responsable' | 'inspecteur' | 'aucun';
 
@@ -20,6 +20,8 @@ interface AuthState {
   userId: string | null;
   email: string;
   profile: Profile | null;
+  /** Connecté par un lien « mot de passe oublié » : il faut en choisir un nouveau */
+  mustChangePassword: boolean;
   init: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<string | null>;
   /** Déconnexion locale (pas besoin de réseau) */
@@ -84,6 +86,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     userId: null,
     email: '',
     profile: null,
+    mustChangePassword: OPENED_FROM_RECOVERY,
 
     async init() {
       if (started) return;
@@ -106,7 +109,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
         }
       }
       supabase.auth.onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') void loadProfile(session);
+        if (event === 'PASSWORD_RECOVERY') set({ mustChangePassword: true });
+        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED' || event === 'PASSWORD_RECOVERY') void loadProfile(session);
       });
     },
 
@@ -126,6 +130,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     async changePassword(password) {
       const { error } = await supabase.auth.updateUser({ password });
+      if (!error) set({ mustChangePassword: false });
       return error ? frenchError(error.message) : null;
     },
   };

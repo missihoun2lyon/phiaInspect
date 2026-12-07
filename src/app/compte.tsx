@@ -17,7 +17,8 @@ const SUPPORT_EMAIL = 'moise.missihoun@phiatec.fr';
 
 function PasswordChange() {
   const changePassword = useAuthStore((s) => s.changePassword);
-  const [open, setOpen] = useState(false);
+  const must = useAuthStore((s) => s.mustChangePassword);
+  const [open, setOpen] = useState(must);
   const [p1, setP1] = useState('');
   const [p2, setP2] = useState('');
   const [error, setError] = useState<string | null>(null);
