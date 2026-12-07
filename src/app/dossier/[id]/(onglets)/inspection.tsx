@@ -7,10 +7,11 @@ import { useCallback } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SIDES, SLOT_LABEL } from '../../../../domain/catalogues';
 import { checkCode } from '../../../../domain/codes';
-import { clearMarks, codesToParts, locCodes, markIncomplete, markOk, slotInfo, slotKey } from '../../../../domain/findings';
+import { produce } from 'immer';
+import { clearMarks, codesToParts, findingRef, lastFinding, locCodes, markIncomplete, markOk, slotInfo, slotKey } from '../../../../domain/findings';
 import {
-  addPosition, aisleLevelCount, findingsOnPosition, levelLabel, removePosition, resolveSelection, setAisleLevels,
-  suggestNextPosition, topLevel,
+  addPosition, aisleLevelCount, findingsOnPosition, findingsOutsideSlots, levelLabel, posLevelCount, removePosition, resolveSelection, setAisleLevels,
+  setPosLevels, slotExists, suggestNextPosition, topLevel,
 } from '../../../../domain/inspection';
 import type { Finding } from '../../../../domain/types';
 import { plural } from '../../../../domain/utils';
@@ -114,11 +115,21 @@ export default function InspectionScreen() {
   const markers = Array.from(new Set(insp.findings.map((f) => f.marker).filter(Boolean))).slice(-8);
   const allLevelsOn = levels.length > 0 && levels.every((l) => levelIds.includes(l.id));
 
+  const levelCode = (lid: string) => { const lv = insp.levels.find((l) => l.id === lid); return lv ? levelLabel(insp, lv) : ''; };
+  const last = lastFinding(insp);
+  const aisleCount = aisleLevelCount(insp, cell, aisle);
+  const ownHeight = pos?.levels ?? null;
+  const heightText = !pos ? ''
+    : posIds.length > 1
+      ? `Hauteur des ${posIds.length} travées : ${Array.from(new Set(aisle.positions.filter((p) => posIds.includes(p.id)).map((p) => posLevelCount(insp, cell, aisle, p)))).sort((a, b) => a - b).join(', ')} niveaux hors sol`
+      : `Hauteur de ${pos.code} : ${plural(posLevelCount(insp, cell, aisle, pos), 'niveau', 'niveaux')} hors sol${ownHeight == null ? ", comme l'allée" : ''}`;
+
   let status = '';
   if (!pos) status = 'Créez ou choisissez une position.';
   else if (!levelIds.length) status = 'Touchez un niveau sur le schéma.';
   else if (posIds.length > 1) status = `${plural(posIds.length, 'travée', 'travées')} × ${plural(levelIds.length, 'niveau', 'niveaux')} sélectionnés : chaque action s'applique à toutes.`;
   else if (levelIds.length > 1) status = `${plural(levelIds.length, 'niveau sélectionné', 'niveaux sélectionnés')}.`;
+  else if (!slotExists(insp, pos.id, levelIds[0])) status = `Pas de niveau ${levelCode(levelIds[0])} sur ${pos.code} : la travée est moins haute.`;
   else {
     const info = slotInfo(insp, pos.id, levelIds[0]);
     status = SLOT_LABEL[info.st] + (info.mark?.st === 'inc' && info.mark.note ? ` : ${info.mark.note}` : '') + '.';
@@ -200,6 +211,30 @@ export default function InspectionScreen() {
     toast(`Position ${pos.code} supprimée${fs.length ? ` avec ${plural(fs.length, 'constat', 'constats')}` : ''}.`);
   };
 
+  /** Hauteur propre de la travée (ou des travées sélectionnées). Vide = celle de l'allée. */
+  const onSetHeight = async () => {
+    if (!pos) return;
+    const targets = aisle.positions.filter((p) => posIds.includes(p.id));
+    const names = targets.map((p) => p.code).join(', ');
+    const v = await ask({
+      title: targets.length > 1 ? `Hauteur des travées ${names}` : `Hauteur de la travée ${pos.code}`,
+      label: 'Nombre de niveaux hors sol', value: ownHeight != null && targets.length === 1 ? String(ownHeight) : '', placeholder: String(aisleCount),
+      keyboardType: 'number-pad', okLabel: 'Enregistrer',
+      hint: `Laissez vide pour reprendre la hauteur de l'allée ${aisle.code} (${aisleCount}). Les cases au-dessus apparaissent en gris et ne comptent pas dans l'avancement.`,
+      validate: (x) => (x === '' || (/^\d+$/.test(x) && Number(x) <= 30) ? null : 'Entrez un nombre entier entre 0 et 30, ou laissez vide.'),
+    });
+    if (v == null) return;
+    const n = v === '' ? null : Number(v);
+    const ids = targets.map((p) => p.id);
+    const lost = findingsOutsideSlots(produce(insp, (d) => setPosLevels(d, ids, n)));
+    if (lost.length) {
+      toast(`Impossible : ${plural(lost.length, 'constat est posé', 'constats sont posés')} plus haut (${lost.slice(0, 4).map(findingRef).join(', ')}). Déplacez-${lost.length > 1 ? 'les' : 'le'} d'abord.`, true);
+      return;
+    }
+    mutate((d) => setPosLevels(d, ids, n));
+    toast(n == null ? `${names} : hauteur de l'allée (${plural(aisleCount, 'niveau', 'niveaux')}).` : `${names} : ${plural(n, 'niveau', 'niveaux')} hors sol.`);
+  };
+
   /** Ajoute un niveau à l'allée affichée seulement. Un nouveau niveau n'est créé dans le dossier que si aucune autre allée ne l'a déjà. */
   const onAddLevel = async () => {
     const n = aisleLevelCount(insp, cell, aisle) + 1;
@@ -255,6 +290,12 @@ export default function InspectionScreen() {
             <>
               <RackGrid insp={insp} aisle={aisle} levels={levels} posId={pos?.id ?? null} posIds={posIds} levelIds={levelIds} onSelectSlot={selectSlot} onSelectPos={selectPos} />
               <RackLegend />
+              {pos ? (
+                <View style={styles.heightRow}>
+                  <Text style={[font.small, { flex: 1 }]}>{heightText}</Text>
+                  <Button label="Modifier" icon="resize-outline" kind="ghost" onPress={onSetHeight} />
+                </View>
+              ) : null}
             </>
           ) : (
             <Empty title="Aucune position dans cette allée">
@@ -347,6 +388,16 @@ export default function InspectionScreen() {
             {hasMark && pos ? <Button label="Effacer le statut" kind="ghost" onPress={() => mutate((d) => clearMarks(d, posIds, levelIds))} /> : null}
           </Row>
 
+          {last ? (
+            <>
+              <Label>Reprendre le dernier constat</Label>
+              <Chips>
+                <Chip small icon="repeat" label={`Même défaut ici : ${last.component}, ${last.defect === 'Autre' ? last.defectText.toLowerCase() : last.defect.toLowerCase()} (${findingRef(last)})`}
+                  onPress={() => { if (needSlot()) router.push(constatHref(id, { copyOf: last.id, from: 'here' })); }} />
+              </Chips>
+            </>
+          ) : null}
+
           {insp.favorites.length ? (
             <>
               <Label>Défauts favoris</Label>
@@ -379,6 +430,7 @@ const styles = StyleSheet.create({
   pickRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   pickLabel: { width: 54, fontSize: 13, fontWeight: '700', color: colors.ink },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  heightRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   here: { backgroundColor: colors.sky50, borderRadius: radius.control, padding: space.md, gap: 2 },
   loc: { fontSize: 18, fontWeight: '700', color: colors.navy900 },
   marker: {

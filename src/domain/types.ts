@@ -17,6 +17,8 @@ export type SlotState = 'none' | 'ok' | 'ano' | 'inc';
 export interface Position {
   id: string;
   code: string;
+  /** Niveaux hors sol propres à la travée ; null = ceux de son allée */
+  levels: number | null;
 }
 
 export interface Aisle {

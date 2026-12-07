@@ -1,6 +1,6 @@
 /** Constats, localisation et état des emplacements (position × niveau). */
 import { MAX_FAVORITES, PART_ACTIONS, isSeverity } from './catalogues';
-import { findAisle, findPos, levelLabel, materialOf, resolveSelection, sortedLevels } from './inspection';
+import { findAisle, findPos, levelLabel, materialOf, resolveSelection, slotExists, sortedLevels } from './inspection';
 import type { Finding, Inspection, LocationCodes, SeverityId, SlotState } from './types';
 import { newId, nowISO, pad } from './utils';
 
@@ -105,6 +105,7 @@ export function markOk(insp: Inspection, posIds: string | string[], levelIds: st
   let skipped = 0;
   for (const posId of asList(posIds)) {
     for (const id of levelIds) {
+      if (!slotExists(insp, posId, id)) continue; // travée plus basse que le niveau choisi
       if (findingsAt(insp, posId, id).length) skipped++;
       else {
         insp.slots[slotKey(posId, id)] = { st: 'ok', note: '', at: nowISO() };
@@ -116,7 +117,9 @@ export function markOk(insp: Inspection, posIds: string | string[], levelIds: st
 }
 
 export function markIncomplete(insp: Inspection, posIds: string | string[], levelIds: string[], note: string): void {
-  for (const posId of asList(posIds)) for (const id of levelIds) insp.slots[slotKey(posId, id)] = { st: 'inc', note: note.trim(), at: nowISO() };
+  for (const posId of asList(posIds)) {
+    for (const id of levelIds) if (slotExists(insp, posId, id)) insp.slots[slotKey(posId, id)] = { st: 'inc', note: note.trim(), at: nowISO() };
+  }
 }
 
 export function clearMarks(insp: Inspection, posIds: string | string[], levelIds: string[]): void {
@@ -189,6 +192,14 @@ export function validateDraft(insp: Inspection, d: FindingDraft): string[] {
   const errs: string[] = [];
   if (!d.posId || !findPos(insp, d.posId) || d.posIds.some((id) => !findPos(insp, id))) errs.push('Choisissez une position.');
   if (!d.levelIds.length) errs.push('Choisissez au moins un niveau.');
+  else if (d.posId) {
+    const posIds = d.posIds.length ? d.posIds : [d.posId];
+    const fits = posIds.filter((p) => d.levelIds.some((l) => slotExists(insp, p, l)));
+    if (!fits.length) errs.push("Les niveaux choisis n'existent pas sur cette travée : elle est moins haute.");
+    else if (posIds.length === 1 && d.levelIds.some((l) => !slotExists(insp, posIds[0], l))) {
+      errs.push("Un des niveaux choisis n'existe pas sur cette travée : elle est moins haute.");
+    }
+  }
   if (!d.component) errs.push('Choisissez le composant concerné.');
   if (!d.defect) errs.push('Choisissez la nature du défaut.');
   if (d.defect === 'Autre' && !d.defectText.trim()) errs.push('Décrivez le défaut lorsque vous choisissez « Autre ».');
@@ -246,8 +257,35 @@ export function addFinding(insp: Inspection, d: FindingDraft): Finding {
  */
 export function addFindings(insp: Inspection, d: FindingDraft): Finding[] {
   const posIds = d.posIds.length ? d.posIds : d.posId ? [d.posId] : [];
-  return posIds.map((posId, i) => addFinding(insp, { ...d, posId, addToFavorites: d.addToFavorites && i === 0 }));
+  const out: Finding[] = [];
+  for (const posId of posIds) {
+    // Une travée moins haute ne reçoit que les niveaux qu'elle possède ; sans aucun, elle est sautée
+    const levelIds = d.levelIds.filter((l) => slotExists(insp, posId, l));
+    if (!levelIds.length) continue;
+    out.push(addFinding(insp, { ...d, posId, levelIds, addToFavorites: d.addToFavorites && !out.length }));
+  }
+  return out;
 }
+
+/**
+ * Nouveau constat repris d'un constat existant : même description, criticité, action, quantité et matériel.
+ * La mesure, les notes, le repère et le côté décrivent un endroit précis : ils repartent à vide, comme les photos.
+ * `at` : emplacement de départ, celui de la sélection (répéter) ou celui du constat d'origine (copier).
+ */
+export function draftCopyOf(insp: Inspection, src: Finding, at: 'selection' | 'source'): FindingDraft {
+  const here = at === 'selection' ? newDraft(insp) : null;
+  const base = here ?? { ...draftFromFinding(src), posIds: [src.posId] };
+  return {
+    ...base,
+    component: src.component, defect: src.defect, defectText: src.defectText, severity: src.severity, action: src.action, actionText: src.actionText,
+    desc: src.desc, unit: src.unit, qty: String(src.qty), partRef: src.partRef, materialId: src.materialId,
+    measure: '', notes: '', marker: '', sides: [], photoIds: [], at: nowISO(), addToFavorites: false,
+  };
+}
+
+/** Dernier constat saisi (le plus grand numéro), base du bouton « Même défaut ici » */
+export const lastFinding = (insp: Inspection): Finding | null =>
+  insp.findings.reduce<Finding | null>((best, f) => (!best || f.num > best.num ? f : best), null);
 
 /** Met à jour un constat existant. Renvoie les photos retirées du constat. */
 export function updateFinding(insp: Inspection, id: string, d: FindingDraft): { finding: Finding; removedPhotos: string[] } | null {

@@ -64,6 +64,7 @@ export function upgradeInspection(raw: Inspection): Inspection {
       a.posPrefix = a.posPrefix ?? '';
       a.done = !!a.done;
       a.levels = a.levels ?? null;
+      a.positions.forEach((p) => { p.levels = p.levels ?? null; });
     });
   });
   i.levels.forEach((l) => { l.label = l.label ?? ''; });

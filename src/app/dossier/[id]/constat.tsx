@@ -1,6 +1,7 @@
 /**
  * Saisie ou modification d'un constat. Ouvert en fenêtre au-dessus de l'inspection.
- * Paramètres : `findingId` (modification) ou `favorite` (nouveau constat prérempli par un favori).
+ * Paramètres : `findingId` (modification), `favorite` (nouveau constat prérempli par un favori)
+ * ou `copyOf` + `from` (nouveau constat repris d'un autre : « Même défaut ici » ou « Copier vers… »).
  */
 import * as ImagePicker from 'expo-image-picker';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
@@ -8,9 +9,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ACTIONS, DEFECTS, MAX_PHOTOS_PER_FINDING, MAX_QUICK, SEVERITIES, SIDES, UNITS } from '../../../domain/catalogues';
 import {
-  addFindings, codesToParts, draftFromFinding, findingRef, locCodes, newDraft, removeFinding, suggestSeverity, updateFinding, validateDraft, type FindingDraft,
+  addFindings, codesToParts, draftCopyOf, draftFromFinding, findingRef, locCodes, newDraft, removeFinding, suggestSeverity, updateFinding, validateDraft,
+  type FindingDraft,
 } from '../../../domain/findings';
-import { allAisles, allComponents, findAisle, levelLabel, levelsForAisle } from '../../../domain/inspection';
+import { allAisles, allComponents, findAisle, levelLabel, levelsForAisle, levelsForPos, slotExists } from '../../../domain/inspection';
+import { constatHref } from '../../../navigation';
 import { useDossierStore, useInspection } from '../../../state/dossierStore';
 import { Button, Card, Chip, Chips, Empty, Field, Label, Row } from '../../../ui/components';
 import { confirm, inform } from '../../../ui/dialogs';
@@ -18,7 +21,7 @@ import { colors, font, radius, severityColors, space, TAP } from '../../../ui/th
 import { toast } from '../../../ui/toast';
 
 export default function FindingScreen() {
-  const params = useLocalSearchParams<{ findingId?: string; favorite?: string }>();
+  const params = useLocalSearchParams<{ findingId?: string; favorite?: string; copyOf?: string; from?: string }>();
   const insp = useInspection();
   const mutate = useDossierStore((s) => s.mutate);
   const addPhoto = useDossierStore((s) => s.addPhoto);
@@ -27,11 +30,16 @@ export default function FindingScreen() {
 
   const original = params.findingId ? insp.findings.find((f) => f.id === params.findingId) ?? null : null;
   const isNew = !params.findingId;
+  const source = params.copyOf ? insp.findings.find((f) => f.id === params.copyOf) ?? null : null;
+  const copyHere = params.from === 'here';
   const [draft, setDraft] = useState<FindingDraft | null>(() =>
-    original ? draftFromFinding(original) : newDraft(insp, params.favorite != null ? Number(params.favorite) : undefined),
+    original ? draftFromFinding(original)
+      : source ? draftCopyOf(insp, source, copyHere ? 'selection' : 'source')
+        : newDraft(insp, params.favorite != null ? Number(params.favorite) : undefined),
   );
   const [errors, setErrors] = useState<string[]>([]);
-  const [showLoc, setShowLoc] = useState(false);
+  // Une copie part de l'emplacement d'origine : la localisation est ouverte pour la changer tout de suite
+  const [showLoc, setShowLoc] = useState(!!source && !copyHere);
   const [showCatalogue, setShowCatalogue] = useState(false);
   const [showDetails, setShowDetails] = useState(!isNew);
   const [customComp, setCustomComp] = useState('');
@@ -69,7 +77,9 @@ export default function FindingScreen() {
 
   const quick = draft.component && !insp.quick.includes(draft.component) ? insp.quick.concat(draft.component) : insp.quick;
   const hit = findAisle(insp, draft.aisleId);
-  const levels = levelsForAisle(insp, hit?.cell, hit?.aisle);
+  // Une seule travée : seulement ses niveaux (une travée peut être moins haute que son allée)
+  const onePos = draft.posIds.length <= 1 ? hit?.aisle.positions.find((p) => p.id === draft.posId) : undefined;
+  const levels = onePos ? levelsForPos(insp, hit?.cell, hit?.aisle, onePos) : levelsForAisle(insp, hit?.cell, hit?.aisle);
   const posCodes = hit ? hit.aisle.positions.filter((p) => draft.posIds.includes(p.id)).map((p) => p.code) : [];
   const many = isNew && draft.posIds.length > 1;
 
@@ -107,9 +117,13 @@ export default function FindingScreen() {
     if (errs.length) return;
     let label = '';
     let removed: string[] = [];
+    let count = 1;
+    let skipped: string[] = [];
     mutate((d) => {
       if (isNew) {
         const created = addFindings(d, draft);
+        count = created.length;
+        skipped = (hit?.aisle.positions ?? []).filter((p) => draft.posIds.includes(p.id) && !created.some((f) => f.posId === p.id)).map((p) => p.code);
         label = created.length > 1 ? `${findingRef(created[0])} à ${findingRef(created[created.length - 1])}` : findingRef(created[0]);
       } else if (params.findingId) {
         const r = updateFinding(d, params.findingId, draft);
@@ -120,7 +134,8 @@ export default function FindingScreen() {
     // Photos retirées du constat, y compris celles prises puis retirées pendant cette saisie
     const dropped = removed.concat(addedPhotos.current.filter((p) => !draft.photoIds.includes(p)));
     if (dropped.length) await discardPhotos(dropped);
-    toast(many ? `${draft.posIds.length} constats enregistrés (${label}), un par travée.` : `Constat ${label} ${isNew ? 'enregistré' : 'mis à jour'}.`);
+    const gap = skipped.length ? ` ${skipped.join(', ')} sautée${skipped.length > 1 ? 's' : ''} : pas de niveau choisi sur ${skipped.length > 1 ? 'ces travées' : 'cette travée'}.` : '';
+    toast((count > 1 ? `${count} constats enregistrés (${label}), un par travée.` : `Constat ${label} ${isNew ? 'enregistré' : 'mis à jour'}.`) + gap);
     router.back();
   };
 
@@ -138,12 +153,36 @@ export default function FindingScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: isNew ? 'Nouvelle anomalie' : `Constat ${original ? findingRef(original) : ''}` }} />
+      <Stack.Screen options={{ title: source ? (copyHere ? 'Même défaut ici' : 'Copier un constat') : isNew ? 'Nouvelle anomalie' : `Constat ${original ? findingRef(original) : ''}` }} />
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         {errors.length ? (
           <View style={styles.errors} accessibilityLiveRegion="assertive">
             <Text style={{ fontWeight: '700', color: colors.red }}>À corriger avant d'enregistrer</Text>
             {errors.map((e) => <Text key={e} style={{ color: colors.red }}>• {e}</Text>)}
+          </View>
+        ) : null}
+
+        {source ? (
+          <View style={styles.copyBanner}>
+            <Text style={{ fontWeight: '700', color: colors.navy900 }}>
+              {copyHere ? `Même défaut que le constat ${findingRef(source)}` : `Copie du constat ${findingRef(source)}`}
+            </Text>
+            <Text style={font.small}>
+              {copyHere
+                ? "Composant, défaut, criticité, action et quantité sont repris. Vérifiez, ajoutez la photo de cet endroit, puis enregistrez."
+                : 'Choisissez ci-dessous la nouvelle allée, les travées et les niveaux. Composant, défaut, criticité, action et quantité sont repris.'}
+            </Text>
+            {source.photoIds.length ? (
+              <Pressable
+                style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', minHeight: 40 }}
+                onPress={() => set('photoIds', draft.photoIds.some((p) => source.photoIds.includes(p))
+                  ? draft.photoIds.filter((p) => !source.photoIds.includes(p))
+                  : source.photoIds.concat(draft.photoIds).slice(0, MAX_PHOTOS_PER_FINDING))}
+              >
+                <Text style={{ fontSize: 20 }}>{draft.photoIds.some((p) => source.photoIds.includes(p)) ? '☑' : '☐'}</Text>
+                <Text style={font.body}>Reprendre {source.photoIds.length > 1 ? `ses ${source.photoIds.length} photos` : 'sa photo'}</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -178,7 +217,11 @@ export default function FindingScreen() {
                 <Chips scroll>
                   {hit.aisle.positions.map((p) => (
                     <Chip key={p.id} small label={p.code} on={draft.posIds.includes(p.id)} onPress={() => {
-                      if (!isNew) { setDraft({ ...draft, posId: p.id, posIds: [p.id] }); return; }
+                      if (!isNew) {
+                        // Une travée moins haute perd les niveaux qu'elle n'a pas
+                        setDraft({ ...draft, posId: p.id, posIds: [p.id], levelIds: draft.levelIds.filter((l) => slotExists(insp, p.id, l)) });
+                        return;
+                      }
                       const next = draft.posIds.includes(p.id) ? draft.posIds.filter((x) => x !== p.id) : draft.posIds.concat(p.id);
                       if (!next.length) return;
                       // Les constats sont créés dans l'ordre de l'allée
@@ -319,6 +362,10 @@ export default function FindingScreen() {
           ) : null}
         </Card>
 
+        {!isNew && original ? (
+          <Button label="Copier vers d'autres emplacements" icon="copy-outline"
+            onPress={() => router.replace(constatHref(insp.id, { copyOf: original.id, from: 'source' }))} />
+        ) : null}
         {!isNew ? <Button label="Supprimer le constat" icon="trash-outline" kind="danger" onPress={remove} /> : null}
       </ScrollView>
       <View style={styles.footer}>
@@ -331,6 +378,7 @@ export default function FindingScreen() {
 
 const styles = StyleSheet.create({
   page: { padding: space.lg, gap: space.md, paddingBottom: 100 },
+  copyBanner: { borderWidth: 1, borderColor: colors.sky300, backgroundColor: colors.sky50, borderRadius: radius.control, padding: space.md, gap: 4 },
   errors: { borderWidth: 1, borderColor: '#F1C4C4', backgroundColor: colors.redBg, borderRadius: radius.control, padding: space.md, gap: 2 },
   loc: { fontSize: 17, fontWeight: '700', color: colors.navy900 },
   input: { minHeight: TAP, borderWidth: 1, borderColor: colors.line, borderRadius: radius.control, paddingHorizontal: space.md, fontSize: 16, color: colors.ink, backgroundColor: colors.white },

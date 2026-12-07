@@ -1,7 +1,7 @@
 /** Indicateurs d'avancement, synthèses et pièces à prévoir. Aucun avis n'est déduit de ces chiffres. */
 import { PART_ACTIONS, SEVERITIES } from './catalogues';
 import { findingRef, slotInfo } from './findings';
-import { aisleLevelCount, allAisles, levelsForAisle, materialOf } from './inspection';
+import { aisleLevelCount, allAisles, levelsForPos, materialOf, posLevelCount } from './inspection';
 import type { Aisle, Cell, Finding, Inspection, Level, Position, SeverityId } from './types';
 
 export interface IncompleteSlot {
@@ -40,10 +40,9 @@ export function computeStats(insp: Inspection): InspectionStats {
   };
   insp.findings.forEach((f) => { st.sev[f.severity] = (st.sev[f.severity] ?? 0) + 1; });
   aisles.forEach(({ cell, aisle }) => {
-    const levels = levelsForAisle(insp, cell, aisle);
     aisle.positions.forEach((pos) => {
     st.positions++;
-    levels.forEach((lv) => {
+    levelsForPos(insp, cell, aisle, pos).forEach((lv) => {
       st.slots++;
       const info = slotInfo(insp, pos.id, lv.id);
       if (info.st !== 'none') st.visited++;
@@ -59,9 +58,21 @@ export function computeStats(insp: Inspection): InspectionStats {
   return st;
 }
 
-/** Nombre de niveaux hors sol d'une cellule, en clair : « 6 » ou « 4 à 6 » quand les allées diffèrent */
+/** Nombre de niveaux hors sol d'une cellule, en clair : « 6 » ou « 4 à 6 » quand les allées ou les travées diffèrent */
 export function cellLevelsText(insp: Inspection, cell: Cell): string {
-  const counts = cell.aisles.length ? cell.aisles.map((a) => aisleLevelCount(insp, cell, a)) : [aisleLevelCount(insp, cell, null)];
+  const counts = cell.aisles.length
+    ? cell.aisles.flatMap((a) => (a.positions.length ? a.positions.map((p) => posLevelCount(insp, cell, a, p)) : [aisleLevelCount(insp, cell, a)]))
+    : [aisleLevelCount(insp, cell, null)];
+  return rangeText(counts);
+}
+
+/** Niveaux d'une allée en clair : « 5 » ou « 3 à 5 » si des travées ont leur propre hauteur */
+export function aisleLevelsText(insp: Inspection, cell: Cell, aisle: Aisle): string {
+  const counts = aisle.positions.length ? aisle.positions.map((p) => posLevelCount(insp, cell, aisle, p)) : [aisleLevelCount(insp, cell, aisle)];
+  return rangeText(counts);
+}
+
+function rangeText(counts: number[]): string {
   const lo = Math.min(...counts);
   const hi = Math.max(...counts);
   return lo === hi ? String(lo) : `${lo} à ${hi}`;

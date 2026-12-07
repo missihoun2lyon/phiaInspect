@@ -23,7 +23,7 @@ export const TABLES = {
   },
   cells: { name: 'cells', columns: ['id', 'inspection_id', 'sort', 'code', 'levels'] },
   aisles: { name: 'aisles', columns: ['id', 'inspection_id', 'cell_id', 'sort', 'code', 'pos_prefix', 'done', 'levels'] },
-  positions: { name: 'positions', columns: ['id', 'inspection_id', 'aisle_id', 'sort', 'code'] },
+  positions: { name: 'positions', columns: ['id', 'inspection_id', 'aisle_id', 'sort', 'code', 'levels'] },
   levels: { name: 'levels', columns: ['id', 'inspection_id', 'n', 'ground', 'label'] },
   slot_marks: { name: 'slot_marks', columns: ['id', 'inspection_id', 'position_id', 'level_id', 'status', 'note', 'marked_at'] },
   findings: {
@@ -81,7 +81,7 @@ export function toRows(insp: Inspection): RowSet {
     out.cells.push({ id: c.id, inspection_id: id, sort: ci, code: c.code, levels: c.levels ?? null });
     c.aisles.forEach((a, ai) => {
       out.aisles.push({ id: a.id, inspection_id: id, cell_id: c.id, sort: ai, code: a.code, pos_prefix: a.posPrefix, done: b(a.done), levels: a.levels ?? null });
-      a.positions.forEach((p, pi) => out.positions.push({ id: p.id, inspection_id: id, aisle_id: a.id, sort: pi, code: p.code }));
+      a.positions.forEach((p, pi) => out.positions.push({ id: p.id, inspection_id: id, aisle_id: a.id, sort: pi, code: p.code, levels: p.levels }));
     });
   });
   insp.levels.forEach((l) => out.levels.push({ id: l.id, inspection_id: id, n: l.n, ground: b(l.ground), label: l.label }));
@@ -156,7 +156,7 @@ export function assemble(rows: RowSet): Inspection {
         posPrefix: str(a.pos_prefix),
         done: num(a.done) === 1,
         levels: numOrNull(a.levels),
-        positions: (positionsByAisle.get(str(a.id)) ?? []).sort(bySort).map((p) => ({ id: str(p.id), code: str(p.code) })),
+        positions: (positionsByAisle.get(str(a.id)) ?? []).sort(bySort).map((p) => ({ id: str(p.id), code: str(p.code), levels: numOrNull(p.levels) })),
       })),
     })),
     levels: rows.levels.map((l) => ({ id: str(l.id), n: num(l.n), ground: num(l.ground) === 1, label: str(l.label) })).sort((a, b2) => a.n - b2.n),

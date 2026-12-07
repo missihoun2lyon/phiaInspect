@@ -5,12 +5,14 @@
 import { File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { buildCsv, buildExportPayload, upgradeInspection, validateImport, type ExportPayload } from '../domain/exchange';
 import { usedPhotoIds } from '../domain/inspection';
 import type { Inspection } from '../domain/types';
 import { fileBase } from '../domain/utils';
-import { buildReportHtml } from '../report/reportHtml';
+import { buildReportHtml, footerParts } from '../report/reportHtml';
+import { STAMPED_MARGINS, stampFooter } from '../report/stampFooter';
 import { importPhotoFromDataUri, listPhotos, photosAsDataUris } from './photos';
 import { insertInspection } from './repository';
 
@@ -21,7 +23,8 @@ function writeCacheFile(name: string, content: string): File {
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
   file.create();
-  file.write(content);
+  // writeSync : avec SDK 58, write() est asynchrone ; le partage ne doit pas partir avant la fin de l'écriture
+  file.writeSync(content);
   return file;
 }
 
@@ -43,27 +46,46 @@ export async function shareCsv(insp: Inspection): Promise<void> {
   await share(file.uri, 'text/csv', 'Constats en CSV');
 }
 
+/** iPhone : l'impression d'Apple n'imprime pas le pied de page CSS ; on l'écrit ensuite dans le PDF */
+const STAMP = Platform.OS === 'ios';
+
 async function reportHtml(db: SQLiteDatabase, insp: Inspection): Promise<string> {
   const used = usedPhotoIds(insp);
   const records = (await listPhotos(db, insp.id)).filter((p) => used.has(p.id));
   const encoded = await photosAsDataUris(records, true);
   const photos = Object.fromEntries(Object.entries(encoded).map(([id, ph]) => [id, ph.data]));
-  return buildReportHtml(insp, { photos });
+  return buildReportHtml(insp, { photos, footer: STAMP ? 'stamped' : 'css' });
+}
+
+/** Fabrique le PDF du rapport dans le cache, pied de page compris */
+async function buildReportPdf(db: SQLiteDatabase, insp: Inspection): Promise<File> {
+  const html = await reportHtml(db, insp);
+  const { uri } = await Print.printToFileAsync(STAMP ? { html, ...A4, margins: STAMPED_MARGINS } : { html, ...A4 });
+  const target = new File(Paths.cache, `${fileBase(insp.client.name, insp.date)}_rapport.pdf`);
+  if (target.exists) target.delete();
+  const printed = new File(uri);
+  if (STAMP) {
+    const bytes = await stampFooter(await printed.bytes(), footerParts(insp));
+    target.create();
+    target.writeSync(bytes);
+    printed.delete();
+  } else {
+    printed.moveSync(target);
+  }
+  return target;
 }
 
 /** Génère le PDF du rapport et ouvre la feuille de partage */
 export async function shareReportPdf(db: SQLiteDatabase, insp: Inspection): Promise<void> {
-  const html = await reportHtml(db, insp);
-  const { uri } = await Print.printToFileAsync({ html, ...A4 });
-  const target = new File(Paths.cache, `${fileBase(insp.client.name, insp.date)}_rapport.pdf`);
-  if (target.exists) target.delete();
-  new File(uri).moveSync(target);
-  await share(target.uri, 'application/pdf', "Rapport d'inspection");
+  const pdf = await buildReportPdf(db, insp);
+  await share(pdf.uri, 'application/pdf', "Rapport d'inspection");
 }
 
 /** Ouvre l'aperçu d'impression du système (impression directe ou enregistrement en PDF) */
 export async function printReport(db: SQLiteDatabase, insp: Inspection): Promise<void> {
-  await Print.printAsync({ html: await reportHtml(db, insp), ...A4 });
+  // Sur iPhone on imprime le PDF déjà tamponné, pour que le pied de page y soit aussi
+  if (STAMP) await Print.printAsync({ uri: (await buildReportPdf(db, insp)).uri });
+  else await Print.printAsync({ html: await reportHtml(db, insp), ...A4 });
 }
 
 export type ImportResult =

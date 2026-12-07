@@ -16,8 +16,8 @@ export function buildDemo(): Inspection {
   });
   insp.isDemo = true;
   const [a1, a2] = insp.cells[0].aisles;
-  ['T01', 'T02', 'T03'].forEach((code) => a1.positions.push({ id: newId('po'), code }));
-  ['T01', 'T02'].forEach((code) => a2.positions.push({ id: newId('po'), code }));
+  ['T01', 'T02', 'T03'].forEach((code) => a1.positions.push({ id: newId('po'), code, levels: null }));
+  ['T01', 'T02'].forEach((code) => a2.positions.push({ id: newId('po'), code, levels: null }));
   const L = sortedLevels(insp);
   const cell = insp.cells[0];
 

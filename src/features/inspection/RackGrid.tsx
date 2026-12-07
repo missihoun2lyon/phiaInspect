@@ -7,7 +7,7 @@ import { memo, useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { SLOT_LABEL } from '../../domain/catalogues';
 import { slotInfo } from '../../domain/findings';
-import { levelLabel } from '../../domain/inspection';
+import { findAisle, levelLabel, posLevelCount } from '../../domain/inspection';
 import type { Aisle, Inspection, Level } from '../../domain/types';
 import { colors, severityColors, slotColors, space } from '../../ui/theme';
 
@@ -34,6 +34,9 @@ function RackGridBase({ insp, aisle, levels: ascending, posId, posIds, levelIds,
   const levels = ascending.slice().reverse();
   const selected = new Set(posIds.length ? posIds : posId ? [posId] : []);
   const index = aisle.positions.findIndex((p) => p.id === posId);
+  const cell = findAisle(insp, aisle.id)?.cell;
+  // Hauteur de chaque travée : au-dessus, la case n'existe pas (travée plus basse que l'allée)
+  const height = new Map(aisle.positions.map((p) => [p.id, posLevelCount(insp, cell, aisle, p)]));
 
   useEffect(() => {
     if (index >= 0) scroll.current?.scrollTo({ x: Math.max(0, index * COL - 2 * COL), animated: true });
@@ -64,6 +67,9 @@ function RackGridBase({ insp, aisle, levels: ascending, posId, posIds, levelIds,
           {levels.map((lv) => (
             <View key={lv.id} style={{ flexDirection: 'row' }}>
               {aisle.positions.map((p) => {
+                if (!lv.ground && lv.n > (height.get(p.id) ?? 0)) {
+                  return <View key={p.id} style={[styles.slot, styles.absent]} accessibilityLabel={`${p.code} : pas de niveau ${levelLabel(insp, lv)}`} />;
+                }
                 const info = slotInfo(insp, p.id, lv.id);
                 const isSel = selected.has(p.id) && levelIds.includes(lv.id);
                 const c = slotColors[info.st];
@@ -128,6 +134,8 @@ const styles = StyleSheet.create({
     borderLeftWidth: 1, borderTopWidth: 1, borderColor: colors.lineSoft,
   },
   ground: { borderBottomWidth: 3, borderBottomColor: '#8E9BAE' },
+  /** Case sans emplacement : la travée s'arrête plus bas */
+  absent: { backgroundColor: '#D9DEE6' },
   selected: { borderWidth: 3, borderColor: colors.brand },
   dot: { width: 10, height: 10, borderRadius: 5 },
   count: { fontSize: 11, fontWeight: '700', color: colors.ink },

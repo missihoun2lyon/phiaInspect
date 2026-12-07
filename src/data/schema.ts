@@ -97,4 +97,7 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE cells ADD COLUMN levels INTEGER;
   ALTER TABLE aisles ADD COLUMN levels INTEGER;
   `,
+  /* 4 : nombre de niveaux propre à une travée (NULL = celui de son allée) */ `
+  ALTER TABLE positions ADD COLUMN levels INTEGER;
+  `,
 ];

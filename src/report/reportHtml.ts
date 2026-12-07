@@ -3,7 +3,7 @@
  * Fonction pure : elle reçoit le dossier et les photos déjà encodées, et ne lit rien d'autre.
  */
 import { DEFAULT_MISSION, DEFORMATION_THRESHOLDS, SEVERITIES, SEVERITY_LABEL, TERMINOLOGY } from '../domain/catalogues';
-import { defectText, actionText, findingRef, locAtCapture, locText } from '../domain/findings';
+import { actionText, codesToParts, defectText, findingRef, locAtCapture, locCodes, locText } from '../domain/findings';
 import { levelLabel, materialOf, sortedLevels } from '../domain/inspection';
 import { cellLevelsText, computeStats, partsList, synthesis, type SynthRow } from '../domain/stats';
 import type { Finding, Inspection } from '../domain/types';
@@ -16,6 +16,23 @@ export interface ReportOptions {
   photos: Record<string, string>;
   /** Date d'édition, AAAA-MM-JJ (par défaut aujourd'hui) */
   issuedOn?: string;
+  /**
+   * Pied de page : 'css' (Chrome sur Android et ordinateur l'imprime lui-même) ou 'stamped' (iPhone :
+   * marges données à l'impression, pied de page ajouté ensuite dans le PDF par stampFooter).
+   */
+  footer?: 'css' | 'stamped';
+}
+
+/** Textes du pied de page, partagés par le rapport, le tampon PDF de l'iPhone et l'aperçu de l'onglet Rapport */
+export interface FooterParts {
+  /** Deux lignes : PHIATEC et la référence */
+  left: string[];
+  center: string;
+}
+
+export function footerParts(insp: Inspection): FooterParts {
+  const left = insp.meta.reportRef ? ['PHIATEC · N/Réf.', insp.meta.reportRef] : insp.ref ? ['PHIATEC · Affaire', insp.ref] : ['PHIATEC'];
+  return { left, center: insp.meta.footer || '' };
 }
 
 const p = (t: string | undefined) => (t && t.trim() ? `<p>${esc(t.trim())}</p>` : '');
@@ -28,16 +45,28 @@ const cssString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"
  * référence du rapport à gauche, mention légale au centre, numéro de page à droite.
  * Rendu par Chrome (Android, version web) ; l'impression d'iOS ignore ces zones de marge.
  */
-function pageFooterCss(insp: Inspection): string {
-  const ref = insp.meta.reportRef ? `PHIATEC · N/Réf.\n${insp.meta.reportRef}` : insp.ref ? `PHIATEC · Affaire\n${insp.ref}` : 'PHIATEC';
-  const left = ref;
+function pageFooterCss(insp: Inspection, mode: 'css' | 'stamped'): string {
+  // iPhone : les marges sont fixées par l'impression elle-même, le CSS ne doit pas les ajouter une seconde fois
+  if (mode === 'stamped') return '@page{margin:0}';
+  const parts = footerParts(insp);
+  const left = parts.left.join('\n');
   const box = 'font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:7pt;color:#5A5B79;';
   return `@page{
     @bottom-left{content:${cssString(left)};white-space:pre;${box}text-align:left;vertical-align:top;padding-top:3mm;width:48mm}
-    @bottom-center{content:${cssString(insp.meta.footer || '')};${box}text-align:center;vertical-align:top;padding-top:3mm}
+    @bottom-center{content:${cssString(parts.center)};${box}text-align:center;vertical-align:top;padding-top:3mm}
     @bottom-right{content:"Page " counter(page) " / " counter(pages);${box}text-align:right;vertical-align:top;padding-top:3mm;width:28mm}
   }
   @page:first{@bottom-left{content:none}@bottom-center{content:none}@bottom-right{content:none}}`;
+}
+
+/** Localisation commune de plusieurs constats d'une même photo : « C1 / A01 / T01, T02, T03 / L1 » si seule la travée change */
+function sharedLocText(insp: Inspection, list: Finding[]): string {
+  const parts = list.map((f) => codesToParts(locCodes(insp, f), f));
+  const first = parts[0];
+  const varying = first.map((_, i) => parts.some((p) => p[i] !== first[i]));
+  if (varying.filter(Boolean).length !== 1 || parts.some((p) => p.length !== first.length)) return parts.map((p) => p.join(' / ')).join(' ; ');
+  const k = varying.indexOf(true);
+  return first.map((x, i) => (i === k ? Array.from(new Set(parts.map((p) => p[k]))).join(', ') : x)).join(' / ');
 }
 
 function countTable(rows: SynthRow[]): string {
@@ -56,8 +85,20 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
   const mt = insp.meta;
   const fams = Array.from(new Set(insp.checklist.map((x) => x.fam)));
   const has = (id: string) => !!opts.photos[id];
-  const photos = fs.flatMap((f) => f.photoIds.filter(has).map((id, i) => ({ f, id, i })));
-  const missing = fs.reduce((n, f) => n + f.photoIds.filter((id) => !has(id)).length, 0);
+  // Une photo partagée par plusieurs constats (même défaut sur plusieurs travées) n'est imprimée qu'une fois.
+  // Son numéro vient du premier constat qui l'utilise.
+  const photoCode = new Map<string, string>();
+  const photoUsers = new Map<string, Finding[]>();
+  const photos: { f: Finding; id: string; code: string }[] = [];
+  fs.forEach((f) => f.photoIds.forEach((id, i) => {
+    if (!photoUsers.has(id)) {
+      photoUsers.set(id, []);
+      photoCode.set(id, `P${pad(f.num, 3)}-${i + 1}`);
+      if (has(id)) photos.push({ f, id, code: photoCode.get(id)! });
+    }
+    photoUsers.get(id)!.push(f);
+  }));
+  const missing = Array.from(photoUsers.keys()).filter((id) => !has(id)).length;
   const dates = mt.dateEnd && mt.dateEnd !== insp.date ? `du ${fmtDate(insp.date)} au ${fmtDate(mt.dateEnd)}` : `du ${fmtDate(insp.date)}`;
   const x = (on: boolean) => (on ? '<b>X</b>' : '');
 
@@ -69,7 +110,7 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
       <td>${esc(locText(insp, f))}${was ? `<div class="rp-small">Relevé sous : ${esc(was)}</div>` : ''}</td>
       <td>${esc(mat ? `${mat.code} ${mat.label}` : f.component)}${!mat && f.partRef ? `<div class="rp-small">${esc(f.partRef)}</div>` : ''}</td>
       <td><span class="rp-sev ${f.severity}">${SEVERITY_LABEL[f.severity]}</span></td><td>${esc(actionText(f) || '—')}</td><td class="num">${esc(f.qty)}</td>
-      <td>${ph.length ? ph.map((_id, i) => `<span class="nw">P${pad(f.num, 3)}-${i + 1}</span>`).join(', ') : '–'}</td></tr>`;
+      <td>${ph.length ? ph.map((id) => `<span class="nw">${photoCode.get(id)}</span>`).join(', ') : '–'}</td></tr>`;
   };
 
   const cellTables = insp.cells
@@ -157,10 +198,15 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
     </section>
 
     <section class="rp-section"><h2>Annexe : reportage photographique</h2>
-      ${photos.length ? `<div class="rp-photos">${photos.map((q) => `<figure><img src="${opts.photos[q.id]}" alt=""><figcaption><b>P${pad(q.f.num, 3)}-${q.i + 1}</b>, constat ${findingRef(q.f)}<br>${esc(locText(insp, q.f))}<br>${esc(q.f.component)}, ${esc(defectText(q.f).toLowerCase())}</figcaption></figure>`).join('')}</div>` : '<p>Aucune photographie associée aux constats.</p>'}
+      ${photos.length ? `<div class="rp-photos">${photos.map((q) => {
+        const users = photoUsers.get(q.id) ?? [q.f];
+        const refs = users.length > 1 ? `constats ${users.map(findingRef).join(', ')}` : `constat ${findingRef(q.f)}`;
+        const where = users.length > 1 ? sharedLocText(insp, users) : locText(insp, q.f);
+        return `<figure><img src="${opts.photos[q.id]}" alt=""><figcaption><b>${q.code}</b>, ${refs}<br>${esc(where)}<br>${esc(q.f.component)}, ${esc(defectText(q.f).toLowerCase())}</figcaption></figure>`;
+      }).join('')}</div>` : '<p>Aucune photographie associée aux constats.</p>'}
       ${missing ? `<p class="rp-small">${plural(missing, 'photographie référencée est absente', 'photographies référencées sont absentes')} de cet appareil et ne figure${missing > 1 ? 'nt' : ''} pas dans l'annexe.</p>` : ''}
     </section>
   </article>`;
 
-  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rapport ${esc(insp.client.name)}</title><style>${REPORT_CSS}${pageFooterCss(insp)}</style></head><body>${body}</body></html>`;
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rapport ${esc(insp.client.name)}</title><style>${REPORT_CSS}${pageFooterCss(insp, opts.footer ?? 'css')}</style></head><body>${body}</body></html>`;
 }

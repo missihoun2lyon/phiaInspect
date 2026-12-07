@@ -9,6 +9,7 @@ import { partsList } from '../../../../domain/stats';
 import type { Inspection, Material } from '../../../../domain/types';
 import { fmtDateTime, isIsoDate, newId, nowISO } from '../../../../domain/utils';
 import { printReport, shareReportPdf } from '../../../../data/files';
+import { FooterPreview } from '../../../../features/report/FooterPreview';
 import { BoundField } from '../../../../features/report/BoundField';
 import { useDossierStore, useInspection } from '../../../../state/dossierStore';
 import { Button, Card, IconButton, Note, Row } from '../../../../ui/components';
@@ -96,6 +97,7 @@ export default function ReportScreen() {
         <BoundField label="Dernier jour d'intervention (AAAA-MM-JJ)" hint="Si l'intervention a duré plusieurs jours." value={insp.meta.dateEnd} keyboardType="numbers-and-punctuation"
           onCommit={(v) => { const t = v.trim(); if (t && !isIsoDate(t)) { toast('Date au format AAAA-MM-JJ.', true); return; } edit((d) => { d.meta.dateEnd = t; }); }} />
         <BoundField label="Mention légale de pied de page" hint="Reprise en bas de chaque page du rapport, avec la N/Réf. à gauche et le numéro de page à droite." value={insp.meta.footer} multiline onCommit={(v) => edit((d) => { d.meta.footer = v.trim(); })} />
+        <FooterPreview insp={insp} />
       </Section>
 
       <Section title="1. Objet, 2. Référentiel, 4. Conditions et limites">

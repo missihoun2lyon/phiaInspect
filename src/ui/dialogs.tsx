@@ -33,6 +33,8 @@ export interface PromptOptions {
   hint?: string;
   okLabel?: string;
   maxLength?: number;
+  /** Clavier numérique pour les nombres */
+  keyboardType?: 'default' | 'number-pad';
   /** Renvoie un message d'erreur pour refuser la saisie */
   validate?: (v: string) => string | null;
 }
@@ -84,6 +86,7 @@ export function usePrompt(): [ReactElement, (o: PromptOptions) => Promise<string
             placeholder={opts?.placeholder}
             placeholderTextColor="#9AA0B8"
             maxLength={opts?.maxLength ?? 140}
+            keyboardType={opts?.keyboardType ?? 'default'}
             onSubmitEditing={submit}
             style={[styles.input, error ? { borderColor: colors.red } : null]}
           />

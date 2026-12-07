@@ -8,7 +8,7 @@ import {
   CHECK_FAMILIES, DEFAULT_FAVORITES, DEFAULT_FOOTER, DEFAULT_GRID, DEFAULT_METHOD, DEFAULT_MISSION, DEFAULT_QUICK, DEFAULT_REFERENTIAL, COMPONENTS,
 } from './catalogues';
 import { freeCode, nextFreeLike, suggestNextPositionCode } from './codes';
-import type { Aisle, Cell, ChecklistItem, Inspection, Level, Position, Selection } from './types';
+import type { Aisle, Cell, ChecklistItem, Finding, Inspection, Level, Position, Selection } from './types';
 import { newId, nowISO, todayStr } from './utils';
 
 export const CURRENT_SCHEMA = 2;
@@ -110,10 +110,40 @@ export const topLevel = (insp: Inspection): number => Math.max(0, ...insp.levels
 export const aisleLevelCount = (insp: Inspection, cell: Cell | null | undefined, aisle: Aisle | null | undefined): number =>
   aisle?.levels ?? cell?.levels ?? topLevel(insp);
 
-/** Niveaux affichés pour une allée (le sol, puis ses niveaux), du bas vers le haut */
+/** Nombre de niveaux hors sol d'une travée : le sien, sinon celui de son allée (puis cellule, puis dossier) */
+export const posLevelCount = (
+  insp: Inspection, cell: Cell | null | undefined, aisle: Aisle | null | undefined, pos: Position | null | undefined,
+): number => pos?.levels ?? aisleLevelCount(insp, cell, aisle);
+
+/**
+ * Niveaux affichés pour une allée (le sol, puis ses niveaux), du bas vers le haut.
+ * Une travée plus haute que son allée ajoute ses niveaux à l'affichage.
+ */
 export function levelsForAisle(insp: Inspection, cell: Cell | null | undefined, aisle: Aisle | null | undefined): Level[] {
-  const n = aisleLevelCount(insp, cell, aisle);
+  const n = Math.max(aisleLevelCount(insp, cell, aisle), ...(aisle?.positions ?? []).map((p) => p.levels ?? 0));
   return sortedLevels(insp).filter((l) => l.ground || l.n <= n);
+}
+
+/** Niveaux d'une travée, du sol vers le haut */
+export function levelsForPos(insp: Inspection, cell: Cell | null | undefined, aisle: Aisle | null | undefined, pos: Position | null | undefined): Level[] {
+  const n = posLevelCount(insp, cell, aisle, pos);
+  return sortedLevels(insp).filter((l) => l.ground || l.n <= n);
+}
+
+/** L'emplacement travée × niveau existe-t-il ? (faux au-dessus de la hauteur de la travée) */
+export function slotExists(insp: Inspection, posId: string, levelId: string): boolean {
+  const hit = findPos(insp, posId);
+  const lv = insp.levels.find((l) => l.id === levelId);
+  if (!hit || !lv) return false;
+  return lv.ground || lv.n <= posLevelCount(insp, hit.cell, hit.aisle, hit.pos);
+}
+
+/**
+ * Constats qui tomberaient sur un emplacement inexistant. On s'en sert pour refuser une réduction du nombre de niveaux :
+ * on applique le changement sur une copie, puis on regarde si un constat se retrouve « dans le vide ».
+ */
+export function findingsOutsideSlots(insp: Inspection): Finding[] {
+  return insp.findings.filter((f) => f.levelIds.some((id) => !slotExists(insp, f.posId, id)));
 }
 
 export const allComponents = (insp: Inspection): string[] => COMPONENTS.concat(insp.customComponents ?? []);
@@ -193,6 +223,15 @@ export function setCellLevels(insp: Inspection, cellId: string, n: number | null
   cell.levels = n;
 }
 
+/** Fixe le nombre de niveaux hors sol de travées (null = celui de leur allée). */
+export function setPosLevels(insp: Inspection, posIds: string[], n: number | null): void {
+  if (n != null) raiseTop(insp, n);
+  for (const id of posIds) {
+    const hit = findPos(insp, id);
+    if (hit) hit.pos.levels = n;
+  }
+}
+
 /** Fixe le nombre de niveaux hors sol d'une allée (null = celui de sa cellule). Les autres allées ne changent pas. */
 export function setAisleLevels(insp: Inspection, aisleId: string, n: number | null): void {
   const hit = findAisle(insp, aisleId);
@@ -230,7 +269,7 @@ export function addAisle(insp: Inspection, cellId: string): Aisle | null {
 export function addPosition(insp: Inspection, aisleId: string, code?: string): Position | null {
   const hit = findAisle(insp, aisleId);
   if (!hit) return null;
-  const pos: Position = { id: newId('po'), code: code ?? suggestNextPosition(insp, hit.aisle) };
+  const pos: Position = { id: newId('po'), code: code ?? suggestNextPosition(insp, hit.aisle), levels: null };
   hit.aisle.positions.push(pos);
   return pos;
 }
@@ -301,7 +340,7 @@ export function removeLevel(insp: Inspection, levelId: string): string[] {
 }
 
 const cloneAisle = (src: Aisle, code: string): Aisle => ({
-  id: newId('al'), code, posPrefix: src.posPrefix || '', done: false, levels: src.levels, positions: src.positions.map((p) => ({ id: newId('po'), code: p.code })),
+  id: newId('al'), code, posPrefix: src.posPrefix || '', done: false, levels: src.levels, positions: src.positions.map((p) => ({ id: newId('po'), code: p.code, levels: p.levels })),
 });
 
 /** Copie la disposition d'une allée (positions, préfixe), sans statuts ni constats */

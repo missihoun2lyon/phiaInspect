@@ -27,8 +27,15 @@ Deux règles viennent du prototype et ne doivent pas être perdues :
    le registre et le rapport affichent « Relevé sous : … ».
 
 Nombre de niveaux : le dossier garde la liste de tous les niveaux jusqu'au plus haut. Une cellule peut en
-avoir moins (`Cell.levels`), une allée aussi (`Aisle.levels`). La valeur se lit dans cet ordre : allée, puis
-cellule, puis dossier (`aisleLevelCount`). On ne peut pas descendre sous un niveau qui porte déjà un constat.
+avoir moins (`Cell.levels`), une allée aussi (`Aisle.levels`), une travée aussi (`Position.levels`). La valeur
+se lit dans cet ordre : travée, allée, cellule, dossier (`posLevelCount`). Au-dessus de sa hauteur, une travée
+n'a pas d'emplacement (`slotExists`) : case grise dans la grille, absente des comptes, sautée par les statuts
+et les constats posés sur plusieurs travées. Pour refuser une réduction, on applique le changement sur une copie
+Immer et on cherche les constats qui tomberaient dans le vide (`findingsOutsideSlots`).
+
+Reprendre un constat : `draftCopyOf` prépare un nouveau constat avec la même description, criticité, action et
+quantité, sans mesure, notes, repère ni photos. « Même défaut ici » le place sur la sélection, « Copier vers… »
+part de l'emplacement d'origine.
 
 Plusieurs travées : la sélection garde `posIds` (la travée active en premier). Un même défaut posé sur
 trois travées donne trois constats, un par travée, qui partagent les mêmes photos (`addFindings`).
@@ -76,7 +83,12 @@ sont effacées à l'ouverture du dossier (`usedPhotoIds`).
 convertit en PDF A4 et `expo-sharing` ouvre la feuille de partage. La fonction est pure et testée.
 
 Pied de page : référence à gauche, mention légale au centre, « Page X / Y » à droite, absent de la page de garde.
-Il passe par les marges `@page` du CSS : Chrome (Android, web) les imprime, l'impression d'iOS les ignore.
+Chrome (Android, web) l'imprime à partir des marges `@page` du CSS. L'impression d'iOS les ignore : sur iPhone,
+le rapport est imprimé avec des marges fixes (`STAMPED_MARGINS`), puis `stampFooter` (pdf-lib, JavaScript pur)
+écrit le pied de page sur chaque page du PDF. Les textes viennent de `footerParts`, partagé avec l'aperçu
+de l'onglet Rapport.
+
+Une photo partagée par plusieurs constats n'est imprimée qu'une fois dans l'annexe, sous le numéro du premier.
 
 ## Tests
 

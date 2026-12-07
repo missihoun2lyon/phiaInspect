@@ -3,12 +3,13 @@
  * Les positions ne se déclarent pas ici : elles se créent pendant l'inspection.
  */
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { produce } from 'immer';
 import { checkCode } from '../../../../domain/codes';
 import {
-  addAisle, addCell, addLevel, aisleLevelCount, duplicateAisle, duplicateCell, findingsAboveLevel, findingsOnAisle, findingsOnCell, findingsOnLevel,
+  addAisle, addCell, addLevel, aisleLevelCount, duplicateAisle, duplicateCell, findingsOutsideSlots, findingsOnAisle, findingsOnCell, findingsOnLevel,
   levelLabel, logRename, removeAisle, removeCell, removeLevel, setAisleLevels, setCellLevels, sortedLevels, topLevel,
 } from '../../../../domain/inspection';
-import { cellLevelsText } from '../../../../domain/stats';
+import { aisleLevelsText, cellLevelsText } from '../../../../domain/stats';
 import type { Aisle, Cell, Level } from '../../../../domain/types';
 import { plural } from '../../../../domain/utils';
 import { BoundField } from '../../../../features/report/BoundField';
@@ -80,6 +81,7 @@ export default function SiteScreen() {
       value: own == null ? '' : String(own),
       placeholder: String(inherited),
       maxLength: 2,
+      keyboardType: 'number-pad',
       okLabel: 'Enregistrer',
       hint: aisle
         ? `Laissez vide pour reprendre celui de la cellule ${cell.code} (${inherited}).`
@@ -88,7 +90,8 @@ export default function SiteScreen() {
         if (!x) return null;
         const n = Number(x);
         if (!Number.isInteger(n) || n < 0 || n > 30) return 'Entrez un nombre entier entre 0 et 30.';
-        const blocking = findingsAboveLevel(insp, aisle ? { aisleId: aisle.id } : { cellId: cell.id }, n);
+        // On essaie le changement sur une copie : un constat qui tomberait au-dessus d'une travée bloque la réduction
+        const blocking = findingsOutsideSlots(produce(insp, (d) => (aisle ? setAisleLevels(d, aisle.id, n) : setCellLevels(d, cell.id, n))));
         return blocking.length ? `${plural(blocking.length, 'constat est posé', 'constats sont posés')} au-dessus du niveau ${n} : déplacez-les ou supprimez-les d'abord.` : null;
       },
     });
@@ -144,8 +147,9 @@ export default function SiteScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[font.body, { fontWeight: '700' }]}>{aisle.code}{aisle.done ? '  ✓' : ''}</Text>
                 <Text style={font.small}>
-                  {plural(aisle.positions.length, 'position', 'positions')}, {aisleLevelCount(insp, cell, aisle)} niveaux
+                  {plural(aisle.positions.length, 'position', 'positions')}, {aisleLevelsText(insp, cell, aisle)} niveaux
                   {aisle.levels != null ? ' (propre à l’allée)' : ''}
+                  {aisle.positions.some((p) => p.levels != null) ? ', hauteur réglée par travée' : ''}
                   {aisle.posPrefix ? `, préfixe ${aisle.posPrefix}` : ''}
                 </Text>
               </View>

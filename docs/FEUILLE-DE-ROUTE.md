@@ -14,6 +14,18 @@ sauvegarde JSON compatible, export CSV, dossier de démonstration.
 - Pied de page du rapport : N/Réf., mention légale, numéro de page.
 - Schéma de terminologie choisi dans l'onglet Rapport, placé au-dessus de la liste des 17 éléments.
 
+## Observations n°2 (07/12/2026), faites
+
+- Hauteur propre à une travée (bouton « Modifier » sous la grille), cases grises au-dessus.
+- « Même défaut ici » (reprend le dernier constat) et « Copier vers d'autres emplacements » (depuis un constat).
+- Pied de page sur iPhone écrit dans le PDF, aperçu du pied de page dans l'onglet Rapport.
+- Annexe photo sans doublon quand une photo sert à plusieurs constats.
+
+## À décider
+
+- Regrouper dans le rapport les constats identiques d'une même allée (« T01 à T04, T06 à T08 » sur une ligne).
+  Affichage seulement, le registre reste un constat par travée. Interrupteur dans l'onglet Rapport.
+
 ## Pas encore repris
 
 | Élément | Raison | Piste |
