@@ -8,6 +8,7 @@
 import { freeze, produce } from 'immer';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { create } from 'zustand';
+import { describeChange, isUndoable, MAX_UNDO, restoredState } from '../domain/history';
 import { usedPhotoIds } from '../domain/inspection';
 import type { Inspection, SeverityId } from '../domain/types';
 import { nowISO } from '../domain/utils';
@@ -37,10 +38,17 @@ interface DossierState {
   /** Interface : plusieurs travées sélectionnables à la fois */
   multiPos: boolean;
   filters: FindingFilters;
+  /** États précédents (le plus récent à la fin), avec ce que la modification suivante a changé */
+  undoStack: { state: Inspection; label: string }[];
+  /** États annulés, à rétablir (le plus récent à la fin) */
+  redoStack: { state: Inspection; label: string }[];
 
   open: (db: SQLiteDatabase, id: string) => Promise<void>;
   close: () => Promise<void>;
   mutate: (recipe: (draft: Inspection) => void) => void;
+  /** Annule la dernière modification ; renvoie ce qui a été annulé, ou null s'il n'y avait rien */
+  undo: () => string | null;
+  redo: () => string | null;
   flush: () => Promise<void>;
   addPhoto: (sourceUri: string, originalName?: string) => Promise<string>;
   discardPhotos: (ids: readonly string[]) => Promise<void>;
@@ -89,12 +97,14 @@ export const useDossierStore = create<DossierState>((set, get) => {
     multiLevel: false,
     multiPos: false,
     filters: emptyFilters(),
+    undoStack: [],
+    redoStack: [],
 
     async open(db, id) {
       requested = id;
       if (get().inspection?.id === id && get().status === 'ready') return;
       await get().flush();
-      set({ status: 'loading', db, inspection: null, photoUris: {}, filters: emptyFilters() });
+      set({ status: 'loading', db, inspection: null, photoUris: {}, filters: emptyFilters(), undoStack: [], redoStack: [] });
       const loaded = await loadInspection(db, id);
       if (requested !== id) return;
       if (!loaded) {
@@ -116,7 +126,7 @@ export const useDossierStore = create<DossierState>((set, get) => {
       await get().flush();
       signatures = emptySignatures();
       requested = null;
-      set({ inspection: null, photoUris: {}, status: 'idle' });
+      set({ inspection: null, photoUris: {}, status: 'idle', undoStack: [], redoStack: [] });
     },
 
     mutate(recipe) {
@@ -126,10 +136,40 @@ export const useDossierStore = create<DossierState>((set, get) => {
         recipe(draft);
         draft.updatedAt = nowISO();
       });
-      if (next !== current) {
+      if (next === current) return;
+      if (isUndoable(current, next)) {
+        const undoStack = get().undoStack.concat({ state: current, label: describeChange(current, next) }).slice(-MAX_UNDO);
+        set({ inspection: next, undoStack, redoStack: [] });
+      } else {
         set({ inspection: next });
-        schedule();
       }
+      schedule();
+    },
+
+    undo() {
+      const { inspection: current, undoStack, redoStack } = get();
+      const step = undoStack[undoStack.length - 1];
+      if (!current || !step) return null;
+      set({
+        inspection: restoredState(step.state, current),
+        undoStack: undoStack.slice(0, -1),
+        redoStack: redoStack.concat({ state: current, label: step.label }),
+      });
+      schedule();
+      return step.label;
+    },
+
+    redo() {
+      const { inspection: current, undoStack, redoStack } = get();
+      const step = redoStack[redoStack.length - 1];
+      if (!current || !step) return null;
+      set({
+        inspection: restoredState(step.state, current),
+        redoStack: redoStack.slice(0, -1),
+        undoStack: undoStack.concat({ state: current, label: step.label }),
+      });
+      schedule();
+      return step.label;
     },
 
     async flush() {
@@ -150,9 +190,14 @@ export const useDossierStore = create<DossierState>((set, get) => {
     },
 
     async discardPhotos(requested) {
-      const { db, inspection } = get();
-      // Une photo partagée par plusieurs constats (même défaut sur plusieurs travées) n'est effacée qu'une fois plus utilisée
-      const used = inspection ? usedPhotoIds(inspection) : new Set<string>();
+      const { db, inspection, undoStack, redoStack } = get();
+      // Une photo partagée par plusieurs constats (même défaut sur plusieurs travées) n'est effacée qu'une fois plus utilisée.
+      // Une photo encore présente dans un état qu'on peut annuler est gardée : « Annuler » doit rendre le constat avec ses photos.
+      // Celles qui ne servent plus du tout sont effacées à la prochaine ouverture du dossier.
+      const used = new Set<string>();
+      for (const s of [inspection, ...undoStack.map((x) => x.state), ...redoStack.map((x) => x.state)]) {
+        if (s) usedPhotoIds(s).forEach((id) => used.add(id));
+      }
       const ids = requested.filter((id) => !used.has(id));
       if (!db || !ids.length) return;
       await get().flush();

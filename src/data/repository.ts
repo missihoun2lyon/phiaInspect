@@ -62,6 +62,16 @@ async function applyDiff(db: SQLiteDatabase, inspectionId: string, diff: RowDiff
         await stmt.finalizeAsync();
       }
     }
+    // Une ligne supprimée puis rendue par « Annuler » n'est plus supprimée : on retire sa trace de suppression,
+    // sinon la synchronisation l'effacerait plus tard sur les autres appareils
+    const inserted = Object.entries(diff.inserted).flatMap(([t, ids]) => (ids ?? []).map((id) => `${t}|${id}`));
+    if (inserted.length) {
+      const dead = await db.getAllAsync<{ table_name: string; row_id: string }>('SELECT table_name, row_id FROM tombstones WHERE inspection_id = ?', inspectionId);
+      const back = new Set(inserted);
+      for (const d of dead) {
+        if (back.has(`${d.table_name}|${d.row_id}`)) await db.runAsync('DELETE FROM tombstones WHERE table_name = ? AND row_id = ?', d.table_name, d.row_id);
+      }
+    }
     for (const t of Object.keys(diff.deletes) as TableName[]) {
       for (const id of diff.deletes[t] ?? []) {
         await db.runAsync(`DELETE FROM ${TABLES[t].name} WHERE id = ?`, id);

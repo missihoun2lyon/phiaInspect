@@ -20,6 +20,7 @@ sauvegarde JSON compatible, export CSV, dossier de démonstration.
 - « Même défaut ici » (reprend le dernier constat) et « Copier vers d'autres emplacements » (depuis un constat).
 - Pied de page sur iPhone écrit dans le PDF, aperçu du pied de page dans l'onglet Rapport.
 - Annexe photo sans doublon quand une photo sert à plusieurs constats.
+- Annuler et rétablir (40 étapes), flèches en haut à droite de chaque onglet du dossier.
 
 ## À décider
 
@@ -30,7 +31,6 @@ sauvegarde JSON compatible, export CSV, dossier de démonstration.
 
 | Élément | Raison | Piste |
 | --- | --- | --- |
-| Bouton « Annuler » (40 étapes) | Les suppressions passent par une confirmation | Pile d'états Immer, facile à ajouter dans `dossierStore` |
 | Prise de date au calendrier | Saisie au format AAAA-MM-JJ | `@react-native-community/datetimepicker` |
 | Agrandissement d'une photo | Vignettes seulement | Écran plein écran avec `expo-image` |
 

@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { useDossierStore } from '../../../../state/dossierStore';
 import { IconButton, type IconName } from '../../../../ui/components';
 import { colors } from '../../../../ui/theme';
+import { toast } from '../../../../ui/toast';
 
 const TABS: { name: string; title: string; icon: IconName }[] = [
   { name: 'index', title: 'Synthèse', icon: 'home-outline' },
@@ -27,6 +28,25 @@ function HeaderTitle({ title }: { title: string }) {
   );
 }
 
+/** Annuler / rétablir, toujours en haut à droite, quel que soit l'onglet */
+function UndoButtons() {
+  const undoLabel = useDossierStore((s) => s.undoStack[s.undoStack.length - 1]?.label ?? null);
+  const redoLabel = useDossierStore((s) => s.redoStack[s.redoStack.length - 1]?.label ?? null);
+  const undo = useDossierStore((s) => s.undo);
+  const redo = useDossierStore((s) => s.redo);
+  return (
+    <View style={{ flexDirection: 'row', marginRight: 4 }}>
+      <IconButton icon="arrow-undo" color={colors.white} disabled={!undoLabel}
+        label={undoLabel ? `Annuler : ${undoLabel}` : 'Rien à annuler'}
+        onPress={() => { const l = undo(); if (l) toast(`Annulé : ${l}.`); }} />
+      {redoLabel ? (
+        <IconButton icon="arrow-redo" color={colors.white} label={`Rétablir : ${redoLabel}`}
+          onPress={() => { const l = redo(); if (l) toast(`Rétabli : ${l}.`); }} />
+      ) : null}
+    </View>
+  );
+}
+
 export default function DossierTabs() {
   const findings = useDossierStore((s) => s.inspection?.findings.length ?? 0);
   return (
@@ -35,6 +55,7 @@ export default function DossierTabs() {
         headerStyle: { backgroundColor: colors.navy900 },
         headerTintColor: colors.white,
         headerLeft: () => <IconButton icon="chevron-back" label="Retour aux dossiers" color={colors.white} onPress={() => router.dismissTo('/')} />,
+        headerRight: () => <UndoButtons />,
         tabBarActiveTintColor: colors.navy800,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontSize: 10, fontWeight: '600' },

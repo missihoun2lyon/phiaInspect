@@ -208,6 +208,8 @@ export function rowSignature(row: Row): string {
 export interface RowDiff {
   upserts: Partial<Record<TableName, Row[]>>;
   deletes: Partial<Record<TableName, string[]>>;
+  /** Lignes absentes de l'enregistrement précédent (nouvelles, ou revenues par « Annuler ») */
+  inserted: Partial<Record<TableName, string[]>>;
   /** Nouvelles empreintes, à retenir une fois l'écriture réussie */
   next: Record<TableName, Map<string, string>>;
   count: number;
@@ -220,7 +222,7 @@ export const emptySignatures = (): Signatures =>
 
 /** Compare l'état courant aux empreintes du dernier enregistrement : seules les lignes modifiées seront écrites. */
 export function diffRows(rows: RowSet, previous: Signatures): RowDiff {
-  const diff: RowDiff = { upserts: {}, deletes: {}, next: emptySignatures(), count: 0 };
+  const diff: RowDiff = { upserts: {}, deletes: {}, inserted: {}, next: emptySignatures(), count: 0 };
   (Object.keys(TABLES) as TableName[]).forEach((t) => {
     const prev = previous[t];
     const next = diff.next[t];
@@ -231,6 +233,7 @@ export function diffRows(rows: RowSet, previous: Signatures): RowDiff {
       next.set(id, sig);
       if (prev.get(id) !== sig) {
         (diff.upserts[t] ??= []).push(row);
+        if (!prev.has(id)) (diff.inserted[t] ??= []).push(id);
         diff.count++;
       }
     });
