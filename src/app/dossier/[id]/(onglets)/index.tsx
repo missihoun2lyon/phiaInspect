@@ -9,6 +9,8 @@ import { computeStats } from '../../../../domain/stats';
 import { fmtDate, plural } from '../../../../domain/utils';
 import { shareCsv, shareJsonBackup } from '../../../../data/files';
 import { dossierHref } from '../../../../navigation';
+import { TeamCard } from '../../../../features/dossier/TeamCard';
+import { useAuthStore } from '../../../../state/authStore';
 import { useDossierStore, useInspection } from '../../../../state/dossierStore';
 import { Button, Card, Note, SectionTitle } from '../../../../ui/components';
 import { colors, font, radius, severityColors, space } from '../../../../ui/theme';
@@ -23,6 +25,7 @@ export default function SynthesisScreen() {
   const flush = useDossierStore((s) => s.flush);
   const s = useMemo(() => computeStats(insp), [insp]);
   const [busy, run] = useAction();
+  const isResponsable = useAuthStore((st) => st.profile?.role === 'responsable');
 
   const todo: { title: string; sub: string; onPress: () => void }[] = [];
   insp.cells.forEach((cell) => cell.aisles.filter((a) => !a.done).forEach((aisle) => todo.push({
@@ -124,6 +127,8 @@ export default function SynthesisScreen() {
           </View>
         )) : <Text style={font.small}>Rien en attente dans ce qui a été saisi. Cela ne prouve pas que toute l'installation a été contrôlée.</Text>}
       </Card>
+
+      {isResponsable && !insp.isDemo ? <TeamCard inspectionId={insp.id} /> : null}
 
       <Card>
         <SectionTitle hint="La sauvegarde JSON contient le dossier et ses photographies ; elle se réimporte sur n'importe quel appareil.">Sauvegarde et exports</SectionTitle>

@@ -176,3 +176,10 @@ export async function localPhotoIds(db: SQLiteDatabase): Promise<Set<string>> {
   const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM photos');
   return new Set(rows.map((r) => r.id));
 }
+
+/** Déconnexion : toutes les photos de l'appareil sont effacées */
+export async function deleteAllPhotos(db: SQLiteDatabase): Promise<void> {
+  const dir = new Directory(Paths.document, 'photos');
+  if (dir.exists) dir.delete();
+  await db.runAsync('DELETE FROM photos');
+}

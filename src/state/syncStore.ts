@@ -6,6 +6,8 @@
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { create } from 'zustand';
+import { deleteAllPhotos } from '../data/photos';
+import { wipeLocalData } from '../data/repository';
 import { pendingCount } from '../data/syncRepository';
 import { supabase } from '../sync/client';
 import { runSync, type SyncResult } from '../sync/engine';
@@ -30,6 +32,10 @@ interface SyncState {
   request: (delayMs?: number) => void;
   syncNow: () => Promise<SyncResult | null>;
   refreshPending: () => Promise<void>;
+  /** Avant déconnexion : dernier envoi ; renvoie le nombre de modifications qui n'ont pas pu partir */
+  flushBeforeSignOut: () => Promise<number>;
+  /** Après déconnexion : l'appareil oublie dossiers et photos */
+  wipe: () => Promise<void>;
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -80,7 +86,9 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     try {
       // Les dernières saisies d'abord en base, pour qu'elles partent dans ce passage
       await useDossierStore.getState().flush();
-      const res = await runSync(db, supabase, userId);
+      const role = useAuthStore.getState().profile?.role;
+      // Retirer les dossiers devenus invisibles seulement quand le rôle est connu et donne accès à l'équipe
+      const res = await runSync(db, supabase, userId, { prune: role === 'responsable' || role === 'inspecteur' });
       set({ lastSyncAt: new Date().toISOString(), error: null, warnings: res.warnings });
       const open = useDossierStore.getState().inspection;
       if (open && (res.touched.has(open.id) || res.removed.has(open.id) || res.renumbered)) {
@@ -99,6 +107,23 @@ export const useSyncStore = create<SyncState>((set, get) => ({
         get().request(1000);
       }
     }
+  },
+
+  async flushBeforeSignOut() {
+    if (get().pending || useDossierStore.getState().inspection) await get().syncNow();
+    await get().refreshPending();
+    return get().pending;
+  },
+
+  async wipe() {
+    const db = get().db;
+    if (timer) { clearTimeout(timer); timer = null; }
+    await useDossierStore.getState().close();
+    if (db) {
+      await deleteAllPhotos(db);
+      await wipeLocalData(db);
+    }
+    set({ lastSyncAt: null, pending: 0, error: null, warnings: [], revision: get().revision + 1 });
   },
 
   async refreshPending() {

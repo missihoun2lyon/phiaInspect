@@ -147,3 +147,17 @@ async function deleteInspectionRows(db: SQLiteDatabase, inspectionId: string, to
 export async function deleteInspection(db: SQLiteDatabase, inspectionId: string): Promise<void> {
   await deleteInspectionRows(db, inspectionId, true);
 }
+
+/**
+ * Déconnexion : l'appareil oublie tous les dossiers (ils restent en ligne et reviennent à la prochaine connexion).
+ * Les fichiers photo sont effacés par photos.ts (deleteAllPhotos).
+ */
+export async function wipeLocalData(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    for (const t of CHILD_TABLES) await db.runAsync(`DELETE FROM ${TABLES[t].name}`);
+    await db.runAsync('DELETE FROM inspections');
+    await db.runAsync('DELETE FROM tombstones');
+    await db.runAsync('DELETE FROM outbox');
+    await db.runAsync('DELETE FROM sync_state');
+  });
+}

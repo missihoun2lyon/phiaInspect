@@ -19,3 +19,6 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 export const PHOTO_BUCKET = 'photos';
+
+/** Clé sous laquelle supabase-js garde la session sur l'appareil (même règle que la bibliothèque) */
+export const AUTH_STORAGE_KEY = `sb-${SUPABASE_URL.replace(/^https?:\/\//, '').split('.')[0]}-auth-token`;

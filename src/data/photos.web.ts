@@ -145,3 +145,7 @@ export async function localPhotoIds(db: SQLiteDatabase): Promise<Set<string>> {
   const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM photos');
   return new Set(rows.map((r) => r.id));
 }
+
+export async function deleteAllPhotos(db: SQLiteDatabase): Promise<void> {
+  await db.runAsync('DELETE FROM photos');
+}

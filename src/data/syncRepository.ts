@@ -90,6 +90,11 @@ export async function readLocalRows(db: SQLiteDatabase, table: TableName, ids: s
   return out;
 }
 
+/** Dossiers réels de l'appareil (hors démonstration) */
+export async function localSharedInspectionIds(db: SQLiteDatabase): Promise<string[]> {
+  return (await db.getAllAsync<{ id: string }>('SELECT id FROM inspections WHERE is_demo = 0')).map((r) => r.id);
+}
+
 export async function isDemo(db: SQLiteDatabase, inspectionId: string): Promise<boolean> {
   const row = await db.getFirstAsync<{ is_demo: number }>('SELECT is_demo FROM inspections WHERE id = ?', inspectionId);
   return !!row?.is_demo;

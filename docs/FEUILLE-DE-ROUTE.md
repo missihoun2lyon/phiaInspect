@@ -27,7 +27,10 @@ sauvegarde JSON compatible, export CSV, dossier de démonstration.
 - Connexion par adresse et mot de passe (comptes créés dans Supabase), écran Compte : état de la synchronisation,
   changement de mot de passe, déconnexion, demande de suppression du compte.
 - Synchronisation des dossiers, constats, statuts et photos entre téléphones et version web.
-- Reste : affecter un dossier à un inspecteur depuis l'app (aujourd'hui en SQL, table `inspection_members`).
+- Connexion obligatoire à l'ouverture (écran de connexion, puis l'application) ; la session est gardée, hors réseau compris.
+  Déconnexion : dernier envoi, puis l'appareil oublie dossiers et photos (ils restent en ligne).
+- Accès au dossier (Synthèse, responsables) : ouvrir ou fermer un dossier à chaque inspecteur. Un dossier fermé
+  quitte l'appareil de l'inspecteur à sa synchronisation suivante, sauf modifications pas encore envoyées.
 
 ## À décider
 

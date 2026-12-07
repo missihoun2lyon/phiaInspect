@@ -43,6 +43,12 @@ L'inscription libre est coupée (Authentication → Sign In / Providers → « A
 l'application ne propose que la connexion. Aucun mail n'est envoyé, le service d'envoi par défaut de Supabase
 n'étant pas fait pour un usage réel. Mot de passe oublié : le responsable en donne un nouveau depuis Authentication → Users.
 
+## Affecter un dossier à un inspecteur
+
+Dans l'app : Synthèse du dossier → « Accès au dossier » (responsables). Cela écrit dans `inspection_members`.
+Le déclencheur `touch_on_assignment` (schéma `private`) date à nouveau les lignes du dossier pour que l'inspecteur
+les reçoive, même si elles sont plus anciennes que son dernier passage.
+
 ## Synchronisation (côté application)
 
 Voir `src/sync/engine.ts`. Envoi des lignes notées dans la file `outbox` de l'appareil, puis réception de tout ce

@@ -15,38 +15,6 @@ import { toast } from '../ui/toast';
 
 const SUPPORT_EMAIL = 'moise.missihoun@phiatec.fr';
 
-function LoginForm() {
-  const signIn = useAuthStore((s) => s.signIn);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [show, setShow] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    if (!email.trim() || !password) { setError("Saisissez l'adresse et le mot de passe."); return; }
-    setBusy(true);
-    setError(await signIn(email, password));
-    setBusy(false);
-  };
-
-  return (
-    <Card>
-      <SectionTitle>Se connecter</SectionTitle>
-      <Text style={font.small}>
-        Avec le compte créé par le responsable PHIATEC. Une fois connecté, vos dossiers sont envoyés en ligne et vous retrouvez ceux de l'équipe.
-      </Text>
-      <Field label="Adresse mail" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
-        textContentType="username" autoComplete="email" placeholder="prenom.nom@phiatec.fr" />
-      <Field label="Mot de passe" value={password} onChangeText={setPassword} secureTextEntry={!show} autoCapitalize="none" autoCorrect={false}
-        textContentType="password" autoComplete="current-password" onSubmitEditing={submit} error={error} />
-      <Button label={show ? 'Masquer le mot de passe' : 'Afficher le mot de passe'} kind="ghost" onPress={() => setShow(!show)} />
-      <Button label="Se connecter" icon="log-in-outline" kind="primary" big busy={busy} onPress={submit} />
-      <Text style={font.small}>Mot de passe oublié : demandez au responsable de vous en donner un nouveau.</Text>
-    </Card>
-  );
-}
-
 function PasswordChange() {
   const changePassword = useAuthStore((s) => s.changePassword);
   const [open, setOpen] = useState(false);
@@ -87,17 +55,27 @@ export default function AccountScreen() {
   const signOut = useAuthStore((s) => s.signOut);
   const { running, lastSyncAt, pending, error, warnings, syncNow } = useSyncStore();
 
+  const [leaving, setLeaving] = useState(false);
   const onSignOut = async () => {
-    const ok = await confirm({
-      title: 'Se déconnecter ?',
-      message: pending
-        ? `${plural(pending, 'modification n’est', 'modifications ne sont')} pas encore ${pending > 1 ? 'envoyées' : 'envoyée'}. Elles restent sur cet appareil et partiront à la prochaine connexion.`
-        : 'Les dossiers restent sur cet appareil. Ils ne seront plus synchronisés tant que personne ne se reconnecte.',
-      okLabel: 'Se déconnecter',
-    });
+    setLeaving(true);
+    // Dernier envoi avant de partir : rien ne doit se perdre si le réseau est là
+    const left = await useSyncStore.getState().flushBeforeSignOut();
+    setLeaving(false);
+    const ok = await confirm(left
+      ? {
+        title: 'Des modifications ne sont pas envoyées',
+        message: `${plural(left, 'modification n’a', 'modifications n’ont')} pas pu partir (pas de réseau ?). Si vous vous déconnectez maintenant, ${left > 1 ? 'elles seront perdues' : 'elle sera perdue'}. Mieux vaut attendre le réseau et synchroniser.`,
+        okLabel: 'Se déconnecter et les perdre',
+        danger: true,
+      }
+      : {
+        title: 'Se déconnecter ?',
+        message: "Tout est envoyé. Les dossiers et les photos seront retirés de cet appareil ; ils restent en ligne et reviendront à la prochaine connexion. Les dossiers de démonstration, eux, seront effacés.",
+        okLabel: 'Se déconnecter',
+      });
     if (!ok) return;
     await signOut();
-    toast('Déconnecté.');
+    await useSyncStore.getState().wipe();
   };
 
   const askDeletion = () => {
@@ -110,12 +88,7 @@ export default function AccountScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      {status === 'signedOut' ? (
-        <>
-          <LoginForm />
-          <Note>Sans connexion, l'application fonctionne comme avant : les dossiers restent sur cet appareil.</Note>
-        </>
-      ) : (
+      {status !== 'signedIn' ? null : (
         <>
           <Card>
             <SectionTitle>Connecté</SectionTitle>
@@ -147,7 +120,7 @@ export default function AccountScreen() {
           <Card>
             <SectionTitle>Mon compte</SectionTitle>
             <PasswordChange />
-            <Button label="Se déconnecter" icon="log-out-outline" onPress={onSignOut} />
+            <Button label="Se déconnecter" icon="log-out-outline" busy={leaving} onPress={onSignOut} />
             <Button label="Demander la suppression de mon compte" icon="trash-outline" kind="ghost" onPress={askDeletion} />
           </Card>
         </>

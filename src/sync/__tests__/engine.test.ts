@@ -51,6 +51,8 @@ function device(): SQLiteDatabase {
 type R = Record<string, unknown>;
 function server() {
   const tables = new Map<string, Map<string, R>>();
+  /** Dossiers que les règles d'accès cachent au compte qui lit (affectation retirée…) */
+  const hidden = new Set<string>();
   let clock = 0;
   const tick = () => new Date(Date.UTC(2026, 0, 1) + ++clock * 1000).toISOString().replace('Z', '+00:00');
   const table = (t: string) => tables.get(t) ?? tables.set(t, new Map()).get(t)!;
@@ -76,9 +78,11 @@ function server() {
           let cursor: { ts: string; id: string } | null = null;
           let limit = Infinity;
           let ids: string[] | null = null;
+          let from = 0;
           const q = {
             order: () => q,
             limit: (n: number) => { limit = n; return q; },
+            range: (a: number, b: number) => { from = a; limit = b - a + 1; return q; },
             or: (f: string) => {
               const m = f.match(/^server_updated_at\.gt\."([^"]+)",and\(server_updated_at\.eq\."[^"]+",id\.gt\."([^"]+)"\)$/);
               if (!m) throw new Error(`filtre inattendu : ${f}`);
@@ -88,14 +92,14 @@ function server() {
             in: (_c: string, v: string[]) => { ids = v; return q; },
             is: () => q,
             then: (resolve: (v: { data: R[]; error: null }) => void) => {
-              let data = [...rows.values()];
+              let data = [...rows.values()].filter((r) => !hidden.has(String(t === 'inspections' ? r.id : r.inspection_id)));
               if (ids) data = data.filter((r) => ids!.includes(String(r.id)));
               data.sort((a, b) => String(a.server_updated_at).localeCompare(String(b.server_updated_at)) || String(a.id).localeCompare(String(b.id)));
               if (cursor) {
                 const c = cursor;
                 data = data.filter((r) => String(r.server_updated_at) > c.ts || (r.server_updated_at === c.ts && String(r.id) > c.id));
               }
-              resolve({ data: data.slice(0, limit), error: null });
+              resolve({ data: data.slice(from, from + limit), error: null });
             },
           };
           return q;
@@ -104,7 +108,7 @@ function server() {
     },
     storage: { from: () => ({}) },
   };
-  return { client: client as unknown as SupabaseClient, tables };
+  return { client: client as unknown as SupabaseClient, tables, hidden };
 }
 
 /* ------------------------------------------------------------------ Outils */
@@ -202,5 +206,31 @@ describe('synchronisation entre deux appareils', () => {
     await insertInspection(A, demo);
     await runSync(A, client, 'user-a');
     expect(tables.get('inspections')?.size ?? 0).toBe(0);
+  });
+
+  test('un dossier qui n’est plus partagé avec ce compte quitte l’appareil, sauf modifications en attente', async () => {
+    const { client, hidden } = server();
+    const boss = device();
+    const insp = device();
+    const d = createInspection({ client: 'Partagé', aisleCounts: [1], nbLevels: 1 });
+    addPosition(d, d.cells[0].aisles[0].id);
+    await insertInspection(boss, d);
+    await runSync(boss, client, 'resp');
+    await runSync(insp, client, 'insp', { prune: true });
+    expect(await listInspections(insp)).toHaveLength(1);
+
+    // L'inspecteur modifie hors ligne, puis on lui retire l'accès : sa modification le protège tant qu'elle n'est pas partie
+    await edit(insp, d.id, (x) => { x.client.name = 'Modifié'; });
+    hidden.add(d.id);
+    const blocked = { ...client, from: (t: string) => (t === 'inspections' || t === 'cells' ? { ...client.from(t), upsert: async () => ({ error: { message: 'refusé par les règles d’accès' } }) } : client.from(t)) } as unknown as SupabaseClient;
+    let r = await runSync(insp, blocked, 'insp', { prune: true });
+    expect(r.warnings.length).toBe(1);
+    expect(await listInspections(insp)).toHaveLength(1);
+
+    // Sans modification en attente, il est retiré
+    await insp.runAsync('DELETE FROM outbox');
+    r = await runSync(insp, client, 'insp', { prune: true });
+    expect(r.removed.has(d.id)).toBe(true);
+    expect(await listInspections(insp)).toHaveLength(0);
   });
 });

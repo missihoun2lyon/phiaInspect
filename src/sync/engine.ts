@@ -17,7 +17,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { deleteInspectionPhotos, downloadPhoto, localPhotoIds, markPhotoSynced, photoBytes, unsyncedPhotos, type PhotoMeta } from '../data/photos';
 import { TABLES, type Row, type TableName } from '../data/rows';
 import {
-  applyRemoteRows, clearState, deleteLocalInspection, deleteLocalRows, enqueueAllLocal, fixNumberCollisions, getState, hasInspection,
+  applyRemoteRows, clearState, deleteLocalInspection, deleteLocalRows, enqueueAllLocal, fixNumberCollisions, getState, hasInspection, localSharedInspectionIds,
   pendingOutbox, pendingRowIds, readLocalRows, referencedPhotoIds, setState, SYNC_TABLES, type OutboxItem,
 } from '../data/syncRepository';
 import { PHOTO_BUCKET } from './client';
@@ -164,6 +164,27 @@ async function pullTable(db: SQLiteDatabase, sb: SupabaseClient, t: TableName, r
   }
 }
 
+/**
+ * Dossiers qui ne sont plus visibles pour ce compte (affectation retirée par le responsable, droits changés) :
+ * on les retire de l'appareil. Un dossier qui a encore des modifications en attente d'envoi est gardé.
+ */
+async function prune(db: SQLiteDatabase, sb: SupabaseClient, res: SyncResult): Promise<void> {
+  const visible = new Set<string>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('inspections').select('id').is('deleted_at', null).order('id').range(from, from + 999);
+    if (error) return; // pas de liste fiable : on ne retire rien
+    (data ?? []).forEach((r: { id: string }) => visible.add(r.id));
+    if (!data || data.length < 1000) break;
+  }
+  const pending = new Set((await pendingOutbox(db)).map((i) => i.inspectionId));
+  for (const id of await localSharedInspectionIds(db)) {
+    if (visible.has(id) || pending.has(id)) continue;
+    await deleteInspectionPhotos(db, id);
+    await deleteLocalInspection(db, id);
+    res.removed.add(id);
+  }
+}
+
 /* ---------------------------------------------------------------- Photos */
 
 async function pushPhotos(db: SQLiteDatabase, sb: SupabaseClient, res: SyncResult): Promise<void> {
@@ -222,7 +243,7 @@ async function pullPhotos(db: SQLiteDatabase, sb: SupabaseClient, res: SyncResul
  * Un passage complet. `userId` : compte connecté. Au premier passage d'un compte sur cet appareil, les curseurs
  * repartent de zéro ; au tout premier passage de l'appareil, ses dossiers existants sont mis en file d'envoi.
  */
-export async function runSync(db: SQLiteDatabase, sb: SupabaseClient, userId: string): Promise<SyncResult> {
+export async function runSync(db: SQLiteDatabase, sb: SupabaseClient, userId: string, opts: { prune?: boolean } = {}): Promise<SyncResult> {
   const res: SyncResult = { pushed: 0, pulled: 0, photosUp: 0, photosDown: 0, renumbered: 0, touched: new Set(), removed: new Set(), warnings: [] };
 
   const lastUser = await getState(db, 'user');
@@ -241,6 +262,7 @@ export async function runSync(db: SQLiteDatabase, sb: SupabaseClient, userId: st
   // Constats arrivés d'ailleurs : deux appareils ont pu prendre le même numéro
   for (const id of res.touched) res.renumbered += await fixNumberCollisions(db, id);
   if (res.renumbered) await push(db, sb, res, sent);
+  if (opts.prune) await prune(db, sb, res);
 
   await pushPhotos(db, sb, res);
   for (const id of await pullPhotos(db, sb, res)) res.touched.add(id);

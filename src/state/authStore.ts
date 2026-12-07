@@ -5,7 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { supabase } from '../sync/client';
+import { AUTH_STORAGE_KEY, supabase } from '../sync/client';
 
 export type Role = 'responsable' | 'inspecteur' | 'aucun';
 
@@ -22,6 +22,7 @@ interface AuthState {
   profile: Profile | null;
   init: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<string | null>;
+  /** Déconnexion locale (pas besoin de réseau) */
   signOut: () => Promise<void>;
   changePassword: (password: string) => Promise<string | null>;
 }
@@ -40,7 +41,27 @@ function frenchError(msg: string): string {
   return msg;
 }
 
+async function readStoredSession(): Promise<{ id: string; email: string } | null> {
+  try {
+    const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as { refresh_token?: string; user?: { id?: string; email?: string } };
+    return s.refresh_token && s.user?.id ? { id: s.user.id, email: s.user.email ?? '' } : null;
+  } catch {
+    return null;
+  }
+}
+
 export const useAuthStore = create<AuthState>((set, get) => {
+  const loadCachedProfile = async (userId: string) => {
+    try {
+      const cached = await AsyncStorage.getItem(PROFILE_KEY);
+      if (!cached) return;
+      const p = JSON.parse(cached) as Profile & { userId?: string };
+      if (p.userId === userId) set({ profile: { fullName: p.fullName, email: p.email, role: p.role } });
+    } catch { /* cache illisible : ignoré */ }
+  };
+
   const loadProfile = async (session: Session | null) => {
     if (!session) {
       set({ status: 'signedOut', userId: null, email: '', profile: null });
@@ -49,13 +70,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     const email = session.user.email ?? '';
     set({ status: 'signedIn', userId: session.user.id, email });
     // Profil gardé en mémoire de l'appareil : il s'affiche même hors réseau
-    try {
-      const cached = await AsyncStorage.getItem(PROFILE_KEY);
-      if (cached && !get().profile) {
-        const p = JSON.parse(cached) as Profile & { userId?: string };
-        if (p.userId === session.user.id) set({ profile: { fullName: p.fullName, email: p.email, role: p.role } });
-      }
-    } catch { /* cache illisible : ignoré */ }
+    if (!get().profile) await loadCachedProfile(session.user.id);
     const { data } = await supabase.from('profiles').select('full_name, email, role').eq('id', session.user.id).maybeSingle();
     if (data) {
       const profile: Profile = { fullName: String(data.full_name ?? ''), email: String(data.email ?? email), role: (data.role as Role) ?? 'aucun' };
@@ -73,8 +88,23 @@ export const useAuthStore = create<AuthState>((set, get) => {
     async init() {
       if (started) return;
       started = true;
-      const { data } = await supabase.auth.getSession();
-      await loadProfile(data.session);
+      // Lecture de la session ; si le réseau ne répond pas, on n'attend pas plus de 5 secondes
+      const timeout = new Promise<{ data: { session: null } }>((resolve) => setTimeout(() => resolve({ data: { session: null } }), 5000));
+      const { data } = await Promise.race([supabase.auth.getSession(), timeout]);
+      if (data.session) {
+        await loadProfile(data.session);
+      } else {
+        // Hors réseau avec une session expirée, la bibliothèque ne peut pas la renouveler et n'en renvoie aucune.
+        // La session reste pourtant gardée sur l'appareil : on reste connecté et on travaille hors ligne ;
+        // elle sera renouvelée au retour du réseau. Un vrai refus (compte supprimé) arrive par SIGNED_OUT.
+        const stored = await readStoredSession();
+        if (stored) {
+          set({ status: 'signedIn', userId: stored.id, email: stored.email });
+          await loadCachedProfile(stored.id);
+        } else {
+          set({ status: 'signedOut' });
+        }
+      }
       supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') void loadProfile(session);
       });
@@ -88,7 +118,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     async signOut() {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      await AsyncStorage.removeItem(AUTH_STORAGE_KEY).catch(() => undefined);
       await AsyncStorage.removeItem(PROFILE_KEY).catch(() => undefined);
       set({ status: 'signedOut', userId: null, email: '', profile: null });
     },
