@@ -9,7 +9,12 @@ import { computeStats } from '../../../../domain/stats';
 import { fmtDate, plural } from '../../../../domain/utils';
 import { shareCsv, shareJsonBackup } from '../../../../data/files';
 import { dossierHref } from '../../../../navigation';
+import { newInterventionFrom } from '../../../../domain/intervention';
+import { insertInspection } from '../../../../data/repository';
+import { RecheckCard } from '../../../../features/dossier/RecheckCard';
 import { TeamCard } from '../../../../features/dossier/TeamCard';
+import { useSyncStore } from '../../../../state/syncStore';
+import { confirm } from '../../../../ui/dialogs';
 import { useAuthStore } from '../../../../state/authStore';
 import { useDossierStore, useInspection } from '../../../../state/dossierStore';
 import { Button, Card, Note, SectionTitle } from '../../../../ui/components';
@@ -115,6 +120,8 @@ export default function SynthesisScreen() {
         <Text style={font.small}>La criticité est fixée par l'inspecteur selon le référentiel de l'intervention. Aucun avis n'est déduit de ces chiffres.</Text>
       </Card>
 
+      <RecheckCard insp={insp} />
+
       <Card>
         <SectionTitle>Reste à traiter</SectionTitle>
         {todo.length ? todo.map((t, i) => (
@@ -134,6 +141,29 @@ export default function SynthesisScreen() {
         <SectionTitle hint="La sauvegarde JSON contient le dossier et ses photographies ; elle se réimporte sur n'importe quel appareil.">Sauvegarde et exports</SectionTitle>
         <Button label="Exporter la sauvegarde (JSON)" icon="share-outline" busy={busy === 'json'} onPress={() => run('json', async () => { await flush(); await shareJsonBackup(db, insp); })} />
         <Button label="Exporter les constats (CSV)" icon="grid-outline" busy={busy === 'csv'} disabled={!insp.findings.length} onPress={() => run('csv', () => shareCsv(insp))} />
+      </Card>
+
+      <Card>
+        <SectionTitle hint="Pour la visite suivante sur le même site : la structure est reprise, la visite repart à zéro.">Revenir sur ce site</SectionTitle>
+        <Text style={font.small}>
+          Repris : client, site, cellules, allées, travées, niveaux et hauteurs, conventions, repères matériel, textes du rapport.
+          Remis à zéro : constats, photos, statuts, grille de contrôle, conclusion, dates et références.
+          {insp.findings.length ? ` Les ${plural(insp.findings.length, 'anomalie', 'anomalies')} de cette visite seront listées à revérifier.` : ''}
+        </Text>
+        <Button label="Nouvelle intervention sur ce site" icon="duplicate-outline" kind="primary" busy={busy === 'next'} onPress={() => run('next', async () => {
+          const ok = await confirm({
+            title: 'Nouvelle intervention sur ce site ?',
+            message: `Un nouveau dossier daté d'aujourd'hui est créé à partir de « ${insp.client.name || 'ce dossier'} ». Ce dossier-ci ne change pas.`,
+            okLabel: 'Créer le dossier',
+          });
+          if (!ok) return;
+          await flush();
+          const next = newInterventionFrom(insp);
+          await insertInspection(db, next);
+          useSyncStore.getState().request(1000);
+          router.dismissTo('/');
+          router.push(dossierHref(next.id));
+        })} />
       </Card>
     </ScrollView>
   );

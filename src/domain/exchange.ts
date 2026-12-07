@@ -58,6 +58,7 @@ export function upgradeInspection(raw: Inspection): Inspection {
   i.last = { ...emptySelection(), ...(i.last ?? {}) };
   i.report = { ...i.report, conditions: i.report.conditions ?? '', grid: i.report.grid ?? DEFAULT_GRID, limits: i.report.limits ?? '', termImageId: i.report.termImageId ?? '' };
   i.kind = i.kind ?? 'static_racking';
+  i.previous = i.previous ?? null;
   i.cells.forEach((c) => {
     c.levels = c.levels ?? null;
     c.aisles.forEach((a) => {

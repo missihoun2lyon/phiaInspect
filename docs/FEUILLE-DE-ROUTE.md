@@ -32,6 +32,14 @@ sauvegarde JSON compatible, export CSV, dossier de démonstration.
 - Accès au dossier (Synthèse, responsables) : ouvrir ou fermer un dossier à chaque inspecteur. Un dossier fermé
   quitte l'appareil de l'inspecteur à sa synchronisation suivante, sauf modifications pas encore envoyées.
 
+## Nouvelle intervention sur un site connu (07/12/2026), faite
+
+- Synthèse → « Nouvelle intervention sur ce site » : nouveau dossier avec la structure reprise (identifiants neufs)
+  et la visite remise à zéro (`src/domain/intervention.ts`).
+- Les anomalies de la visite précédente sont listées « À revérifier » dans la Synthèse du nouveau dossier,
+  rattachées aux emplacements ; une ligne passe « Contrôlé » dès que l'emplacement porte un statut ou un constat.
+- Piste : faire apparaître ce suivi dans le rapport (« anomalies de la visite du … : réparées / toujours présentes »).
+
 ## À décider
 
 - Regrouper dans le rapport les constats identiques d'une même allée (« T01 à T04, T06 à T08 » sur une ligne).

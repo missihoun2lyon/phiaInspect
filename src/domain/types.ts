@@ -185,6 +185,29 @@ export interface RenameLog {
   to: string;
 }
 
+/** Anomalie d'une intervention précédente, à revérifier sur place */
+export interface RecheckItem {
+  /** Numéro du constat dans l'intervention précédente */
+  num: number;
+  /** Emplacement dans ce dossier (identifiants de ce dossier) */
+  posId: string;
+  levelIds: string[];
+  /** Localisation en clair au moment du relevé : C1 / A01 / T03 / L2 */
+  loc: string;
+  component: string;
+  defect: string;
+  severity: SeverityId;
+  action: string;
+}
+
+/** Dossier repris d'une intervention précédente sur le même site */
+export interface PreviousIntervention {
+  fromId: string;
+  date: string;
+  reportRef: string;
+  items: RecheckItem[];
+}
+
 /** Type d'intervention : seul « rayonnages statiques » existe aujourd'hui. */
 export type InspectionKind = 'static_racking';
 
@@ -221,6 +244,8 @@ export interface Inspection {
   customComponents: string[];
   favorites: Favorite[];
   renames: RenameLog[];
+  /** Intervention précédente dont ce dossier reprend la structure ; null si dossier neuf */
+  previous: PreviousIntervention | null;
   last: Selection;
   createdAt: string;
   updatedAt: string;

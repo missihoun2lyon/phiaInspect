@@ -66,7 +66,7 @@ export function inspectionRow(insp: Inspection): Row {
     id: insp.id, kind: insp.kind ?? 'static_racking', schema_version: insp.schema, is_demo: b(insp.isDemo), ref: insp.ref, mission: insp.mission,
     client_name: insp.client.name, site_name: insp.site.name, site_address: insp.site.address, date: insp.date, inspector: insp.inspector,
     conventions: j(insp.conv), meta: j(insp.meta), install: j(insp.install), report: j(insp.report),
-    settings: j({ quick: insp.quick, customComponents: insp.customComponents, favorites: insp.favorites, renames: insp.renames }),
+    settings: j({ quick: insp.quick, customComponents: insp.customComponents, favorites: insp.favorites, renames: insp.renames, previous: insp.previous }),
     selection: j(insp.last), seq: insp.seq, created_at: insp.createdAt, updated_at: insp.updatedAt,
   };
 }
@@ -115,7 +115,10 @@ const numOrNull = (v: SqlValue): number | null => (v == null || v === '' ? null 
 export function assemble(rows: RowSet): Inspection {
   const r = rows.inspections[0];
   if (!r) throw new Error('Dossier introuvable');
-  const settings = parse(r.settings, { quick: [] as string[], customComponents: [] as string[], favorites: [] as Inspection['favorites'], renames: [] as Inspection['renames'] });
+  const settings = parse(r.settings, {
+    quick: [] as string[], customComponents: [] as string[], favorites: [] as Inspection['favorites'], renames: [] as Inspection['renames'],
+    previous: null as Inspection['previous'],
+  });
 
   const positionsByAisle = new Map<string, Row[]>();
   rows.positions.forEach((p) => {
@@ -187,6 +190,7 @@ export function assemble(rows: RowSet): Inspection {
     customComponents: settings.customComponents ?? [],
     favorites: settings.favorites ?? [],
     renames: settings.renames ?? [],
+    previous: settings.previous ?? null,
     last: { cellId: null, aisleId: null, posId: null, posIds: [], levelIds: [], marker: '', sides: [], ...parse(r.selection, {}) },
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),

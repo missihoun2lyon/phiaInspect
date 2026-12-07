@@ -85,6 +85,7 @@ export function createInspection(o: NewInspectionInput = {}): Inspection {
     customComponents: [],
     favorites: DEFAULT_FAVORITES.map((f) => ({ ...f })),
     renames: [],
+    previous: null,
     last: emptySelection(),
     createdAt: nowISO(),
     updatedAt: nowISO(),
