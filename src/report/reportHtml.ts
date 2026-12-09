@@ -45,6 +45,10 @@ const cssString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"
  * référence du rapport à gauche, mention légale au centre, numéro de page à droite.
  * Rendu par Chrome (Android, version web) ; l'impression d'iOS ignore ces zones de marge.
  */
+/*
+ * Page de garde : marges du bas vides, mais présentes (content: "" et non none). Sans aucune case de marge,
+ * Chrome remet ses propres en-tête et pied de page (adresse du site, date, titre) sur cette page.
+ */
 function pageFooterCss(insp: Inspection, mode: 'css' | 'stamped'): string {
   // iPhone : les marges sont fixées par l'impression elle-même, le CSS ne doit pas les ajouter une seconde fois
   if (mode === 'stamped') return '@page{margin:0}';
@@ -56,7 +60,7 @@ function pageFooterCss(insp: Inspection, mode: 'css' | 'stamped'): string {
     @bottom-center{content:${cssString(parts.center)};${box}text-align:center;vertical-align:top;padding-top:3mm}
     @bottom-right{content:"Page " counter(page) " / " counter(pages);${box}text-align:right;vertical-align:top;padding-top:3mm;width:28mm}
   }
-  @page:first{@bottom-left{content:none}@bottom-center{content:none}@bottom-right{content:none}}`;
+  @page:first{@bottom-left{content:""}@bottom-center{content:""}@bottom-right{content:""}}`;
 }
 
 /** Localisation commune de plusieurs constats d'une même photo : « C1 / A01 / T01, T02, T03 / L1 » si seule la travée change */
