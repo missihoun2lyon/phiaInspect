@@ -89,11 +89,17 @@ sont effacées à l'ouverture du dossier (`usedPhotoIds`).
 `buildReportHtml` produit un document HTML autonome (logo intégré, photos en data URI). `expo-print` le
 convertit en PDF A4 et `expo-sharing` ouvre la feuille de partage. La fonction est pure et testée.
 
-Pied de page : référence à gauche, mention légale au centre, « Page X / Y » à droite, absent de la page de garde.
-Chrome (Android, web) l'imprime à partir des marges `@page` du CSS. L'impression d'iOS les ignore : sur iPhone,
-le rapport est imprimé avec des marges fixes (`STAMPED_MARGINS`), puis `stampFooter` (pdf-lib, JavaScript pur)
-écrit le pied de page sur chaque page du PDF. Les textes viennent de `footerParts`, partagé avec l'aperçu
-de l'onglet Rapport.
+Habillage de chaque page, repris des rapports PHIATEC : logo et dégradé bleu en haut, courbes du logo, référence,
+mention légale et « Page X sur Y » en bas. La page de garde a le même pied de page, sans référence ni numéro.
+Images et dimensions sont dans `pageDecor.ts`. Chrome (Android, web) imprime le tout à partir des cases de marge
+`@page` du CSS. L'impression d'iOS les ignore : sur iPhone, le rapport est imprimé avec des marges fixes
+(`STAMPED_MARGINS`), puis `stampPages` (pdf-lib, JavaScript pur) écrit l'habillage sur chaque page du PDF.
+Les textes viennent de `footerParts`, partagé avec l'aperçu de l'onglet Rapport.
+
+Schéma de terminologie : dessin fixe, commun à tous les rapports, généré par `scripts/build-schema.mjs`
+(repères dans `scripts/schema-reperes.json`) dans `src/report/termSchema.ts`. L'image de l'onglet Rapport,
+`assets/images/schema-terminologie.png`, est un rendu du même dessin. Le champ `termImageId` des anciens dossiers
+est conservé mais n'est plus affiché.
 
 Une photo partagée par plusieurs constats n'est imprimée qu'une fois dans l'annexe, sous le numéro du premier.
 

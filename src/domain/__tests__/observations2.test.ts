@@ -3,7 +3,7 @@ import { produce } from 'immer';
 import { PDFDocument } from 'pdf-lib';
 import { assemble, toRows } from '../../data/rows';
 import { buildReportHtml, footerParts } from '../../report/reportHtml';
-import { stampFooter } from '../../report/stampFooter';
+import { stampPages } from '../../report/stampPages';
 import { addFindings, draftCopyOf, lastFinding, markOk, newDraft, validateDraft } from '../findings';
 import {
   addPosition, createInspection, findingsOutsideSlots, levelsForAisle, levelsForPos, setAisleLevels, setPosLevels, slotExists,
@@ -115,14 +115,14 @@ describe('rapport', () => {
     const i = createInspection({ aisleCounts: [1] });
     i.meta.reportRef = 'RP/TEST/1';
     expect(buildReportHtml(i, { photos: {}, footer: 'stamped' })).toContain('@page{margin:0}');
-    expect(footerParts(i).left).toEqual(['PHIATEC · N/Réf.', 'RP/TEST/1']);
+    expect(footerParts(i).left).toBe('Réf. RP/TEST/1');
     const doc = await PDFDocument.create();
     [0, 1, 2].forEach(() => doc.addPage([595, 842]));
     const before = await doc.save();
-    const after = await PDFDocument.load(await stampFooter(before, footerParts(i)));
+    const after = await PDFDocument.load(await stampPages(before, footerParts(i)));
     expect(after.getPageCount()).toBe(3);
     const sizes = after.getPages().map((p) => p.node.Contents()?.toString().length ?? 0);
-    expect(sizes[0]).toBe(0);
+    expect(sizes[0]).toBeGreaterThan(0); // la page de garde porte aussi logo et mention légale
     expect(sizes[1]).toBeGreaterThan(0);
   });
 });

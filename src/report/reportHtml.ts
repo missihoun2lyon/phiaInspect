@@ -2,14 +2,16 @@
  * Rapport d'inspection au plan PHIATEC, en HTML autonome (converti en PDF par expo-print).
  * Fonction pure : elle reçoit le dossier et les photos déjà encodées, et ne lit rien d'autre.
  */
-import { DEFAULT_MISSION, DEFORMATION_THRESHOLDS, SEVERITIES, SEVERITY_LABEL, TERMINOLOGY } from '../domain/catalogues';
+import { DEFAULT_FOOTER, DEFAULT_MISSION, DEFORMATION_THRESHOLDS, OLD_DEFAULT_FOOTER, SEVERITIES, SEVERITY_LABEL, TERMINOLOGY } from '../domain/catalogues';
 import { actionText, codesToParts, defectText, findingRef, locAtCapture, locCodes, locText } from '../domain/findings';
 import { levelLabel, materialOf, sortedLevels } from '../domain/inspection';
 import { cellLevelsText, computeStats, partsList, synthesis, type SynthRow } from '../domain/stats';
 import type { Finding, Inspection } from '../domain/types';
 import { esc, fmtDate, fmtDateTime, pad, plural, todayStr } from '../domain/utils';
-import { LOGO_DATA_URI } from './logo';
+import { LOGO_DATA_URI, LOGO_RATIO } from './logo';
+import { DECOR_COVER, DECOR_FOOT, DECOR_TOP, FOOT_COLOR, FOOT_H, FOOT_SIDE_W, LOGO_COVER, LOGO_PAGE, PAGE, RULE_COLOR, type DecorImage } from './pageDecor';
 import { REPORT_CSS } from './reportStyles';
+import { TERM_SCHEMA_SVG } from './termSchema';
 
 export interface ReportOptions {
   /** Photos encodées (data URI) par identifiant */
@@ -17,22 +19,24 @@ export interface ReportOptions {
   /** Date d'édition, AAAA-MM-JJ (par défaut aujourd'hui) */
   issuedOn?: string;
   /**
-   * Pied de page : 'css' (Chrome sur Android et ordinateur l'imprime lui-même) ou 'stamped' (iPhone :
-   * marges données à l'impression, pied de page ajouté ensuite dans le PDF par stampFooter).
+   * Logo, décor et pied de page : 'css' (Chrome sur Android et ordinateur les imprime lui-même) ou 'stamped'
+   * (iPhone : marges données à l'impression, puis tout est écrit dans le PDF par stampPages).
    */
   footer?: 'css' | 'stamped';
 }
 
 /** Textes du pied de page, partagés par le rapport, le tampon PDF de l'iPhone et l'aperçu de l'onglet Rapport */
 export interface FooterParts {
-  /** Deux lignes : PHIATEC et la référence */
-  left: string[];
-  center: string;
+  /** Référence du rapport (ou de l'affaire) */
+  left: string;
+  /** Mention légale, une entrée par ligne */
+  center: string[];
 }
 
 export function footerParts(insp: Inspection): FooterParts {
-  const left = insp.meta.reportRef ? ['PHIATEC · N/Réf.', insp.meta.reportRef] : insp.ref ? ['PHIATEC · Affaire', insp.ref] : ['PHIATEC'];
-  return { left, center: insp.meta.footer || '' };
+  const left = insp.meta.reportRef ? `Réf. ${insp.meta.reportRef}` : insp.ref ? `Affaire ${insp.ref}` : '';
+  const legal = insp.meta.footer === OLD_DEFAULT_FOOTER ? DEFAULT_FOOTER : insp.meta.footer || '';
+  return { left, center: legal.split(/\r?\n/).map((t) => t.trim()).filter(Boolean) };
 }
 
 const p = (t: string | undefined) => (t && t.trim() ? `<p>${esc(t.trim())}</p>` : '');
@@ -41,26 +45,53 @@ const p = (t: string | undefined) => (t && t.trim() ? `<p>${esc(t.trim())}</p>` 
 const cssString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '\\A ')}"`;
 
 /**
- * Pied de page répété sur chaque page (sauf la page de garde, qui a déjà le sien) :
- * référence du rapport à gauche, mention légale au centre, numéro de page à droite.
- * Rendu par Chrome (Android, version web) ; l'impression d'iOS ignore ces zones de marge.
+ * Image de décor à sa taille réelle, pour une règle CSS content. Un fond (background) disparaîtrait à l'impression
+ * quand « Graphiques d'arrière-plan » est décoché dans le navigateur ; une image de contenu s'imprime toujours.
  */
-/*
- * Page de garde : marges du bas vides, mais présentes (content: "" et non none). Sans aucune case de marge,
- * Chrome remet ses propres en-tête et pied de page (adresse du site, date, titre) sur cette page.
+function sheetImageUri({ uri, w, h }: DecorImage): string {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${w.toFixed(2)}mm' height='${h}mm' viewBox='0 0 ${w.toFixed(2)} ${h}'><image width='${w.toFixed(2)}' height='${h}' preserveAspectRatio='none' href='${uri}'/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg).replace(/'/g, '%27')}`;
+}
+const sheetImage = (img: DecorImage) => `url("${sheetImageUri(img)}")`;
+
+const COVER_LOGO: DecorImage = { uri: LOGO_DATA_URI, w: LOGO_COVER.h * LOGO_RATIO, h: LOGO_COVER.h };
+const PAGE_LOGO: DecorImage = { uri: LOGO_DATA_URI, w: LOGO_PAGE.h * LOGO_RATIO, h: LOGO_PAGE.h };
+
+/**
+ * Chrome ne charge pas à temps une image de marge qui n'apparaît qu'à partir de la page 2 : elle manquerait à l'impression.
+ * On la place donc aussi, invisible, dans le corps du document.
  */
-function pageFooterCss(insp: Inspection, mode: 'css' | 'stamped'): string {
+const preloadDecor = () => [DECOR_TOP, PAGE_LOGO].map((img) => `<img class="rp-preload" alt="" src="${sheetImageUri(img)}">`).join('');
+
+/**
+ * Habillage de chaque page, comme sur les rapports PHIATEC : logo et dégradé bleu en haut ; filet, courbes du logo,
+ * référence, mention légale et numéro de page en bas. La page de garde a le logo à gauche, le dégradé à droite,
+ * et le même pied de page sans référence ni numéro.
+ *
+ * Rendu par Chrome dans les cases de marge (Android, version web) ; l'impression d'iOS les ignore, stampPages prend le relais.
+ * Les marges latérales de la feuille sont nulles pour que le décor aille jusqu'au bord ; le texte est décalé par body.
+ * Chaque page garde au moins une case de marge, sinon Chrome remet ses propres en-tête et pied de page.
+ */
+function pageDecorCss(insp: Inspection, mode: 'css' | 'stamped'): string {
   // iPhone : les marges sont fixées par l'impression elle-même, le CSS ne doit pas les ajouter une seconde fois
   if (mode === 'stamped') return '@page{margin:0}';
-  const parts = footerParts(insp);
-  const left = parts.left.join('\n');
-  const box = 'font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:7pt;color:#5A5B79;';
-  return `@page{
-    @bottom-left{content:${cssString(left)};white-space:pre;${box}text-align:left;vertical-align:top;padding-top:3mm;width:48mm}
-    @bottom-center{content:${cssString(parts.center)};${box}text-align:center;vertical-align:top;padding-top:3mm}
-    @bottom-right{content:"Page " counter(page) " / " counter(pages);${box}text-align:right;vertical-align:top;padding-top:3mm;width:28mm}
+  const { left, center } = footerParts(insp);
+  const foot = `font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:6.5pt;line-height:1.35;color:${FOOT_COLOR};vertical-align:top;margin-top:${PAGE.bottom - FOOT_H}mm;height:${FOOT_H}mm;padding-top:2.2mm;box-sizing:border-box;border-top:1.2pt solid ${RULE_COLOR};z-index:1;`;
+  const mid = 210 - 2 * FOOT_SIDE_W;
+  return `@page{size:A4;margin:${PAGE.top}mm 0 ${PAGE.bottom}mm;
+    @top-left{content:${sheetImage(DECOR_TOP)};width:105mm;text-align:left;vertical-align:top}
+    @top-right{content:${sheetImage(PAGE_LOGO)};width:105mm;text-align:right;vertical-align:top;padding:${LOGO_PAGE.top}mm ${LOGO_PAGE.side}mm 0 0;box-sizing:border-box}
+    @bottom-left-corner{content:${sheetImage(DECOR_FOOT)};width:0;overflow:visible;text-align:left;vertical-align:bottom;z-index:0}
+    @bottom-left{content:${cssString(left)};width:${FOOT_SIDE_W}mm;${foot}text-align:left;padding-left:6mm}
+    @bottom-center{content:${cssString(center.join('\n'))};white-space:pre-line;width:${mid}mm;${foot}text-align:center}
+    @bottom-right{content:"Page " counter(page) " sur " counter(pages);width:${FOOT_SIDE_W}mm;${foot}text-align:right;padding-right:8mm}
   }
-  @page:first{@bottom-left{content:""}@bottom-center{content:""}@bottom-right{content:""}}`;
+  @page:first{
+    @top-left{content:${sheetImage(COVER_LOGO)};padding:${LOGO_COVER.top}mm 0 0 ${LOGO_COVER.side}mm;box-sizing:border-box}
+    @top-right{content:${sheetImage(DECOR_COVER)};padding:0}
+    @bottom-left{content:""}@bottom-right{content:""}
+  }
+  body{padding:0 ${PAGE.side}mm}`;
 }
 
 /** Localisation commune de plusieurs constats d'une même photo : « C1 / A01 / T01, T02, T03 / L1 » si seule la travée change */
@@ -133,7 +164,7 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
   const body = `
   <article class="report">
     <section class="rp-cover">
-      <div class="rp-top"><div class="rp-logo"><img src="${LOGO_DATA_URI}" alt="PHIATEC"><small>Inspections techniques et génie civil</small></div>
+      <div class="rp-top"><div class="rp-logo"><small>Inspections techniques et génie civil</small></div>
         <div class="rp-to"><b>${esc(insp.client.name || 'Client à renseigner')}</b>${insp.site.address ? '<br>' + esc(insp.site.address) : ''}${mt.recipient ? `<br>À l'attention de ${esc(mt.recipient)}${mt.recipientRole ? ', ' + esc(mt.recipientRole) : ''}` : ''}<br><br>Le ${fmtDate(opts.issuedOn ?? todayStr())}</div></div>
       <div class="rp-refs">${mt.reportRef ? `N/Réf. : <b>${esc(mt.reportRef)}</b><br>` : ''}Affaire : <b>${esc(insp.ref || '—')}</b></div>
       <div class="rp-title"><h1>Rapport d'inspection</h1><p>${esc(insp.mission || DEFAULT_MISSION)}</p><p><b>${esc(insp.site.name || '')}</b><br>Interventions ${dates}</p></div>
@@ -142,14 +173,13 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
         <div><dt>Accompagnateur</dt><dd>${esc(mt.escort || '—')}</dd></div><div><dt>Intervenants PHIATEC</dt><dd>${esc(insp.inspector || '—')}</dd></div>
       </dl>
       ${insp.isDemo ? '<div class="rp-stamp">Document de démonstration : client, constats et criticités fictifs, sans valeur de diagnostic.</div>' : ''}
-      ${mt.footer ? `<div class="rp-legal">${esc(mt.footer)}</div>` : ''}
     </section>
 
     <section class="rp-section"><h2><span>1</span>Objet et contexte</h2>${p(r.scope) || '<p class="rp-small">Objet de la mission à rédiger.</p>'}</section>
     <section class="rp-section flow"><h2><span>2</span>Référentiel</h2>${p(r.referential)}</section>
-    <section class="rp-section flow"><h2><span>3</span>Terminologie</h2><p class="rp-small">Désignations d'après les recommandations INRS ED 771.</p>${
-      r.termImageId && opts.photos[r.termImageId] ? `<figure class="rp-termfig"><img src="${opts.photos[r.termImageId]}" alt="Schéma de terminologie des rayonnages"></figure>` : ''
-    }<ol class="rp-terms">${TERMINOLOGY.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></section>
+    <section class="rp-section"><h2><span>3</span>Terminologie</h2>
+      <figure class="rp-termfig">${TERM_SCHEMA_SVG}<figcaption>Désignations et numéros d'après les recommandations INRS ED 771</figcaption></figure>
+      <h3>Légende</h3><ol class="rp-terms">${TERMINOLOGY.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></section>
 
     <section class="rp-section"><h2><span>4</span>Contenu et périmètre de la prestation</h2>
       <table class="rp-t"><thead><tr><th>Cellule</th><th>Allées</th><th class="num">Niveaux hors sol</th><th class="num">Allées terminées</th><th class="num">Positions relevées</th><th class="num">Éléments défectueux</th></tr></thead><tbody>
@@ -212,5 +242,5 @@ export function buildReportHtml(insp: Inspection, opts: ReportOptions): string {
     </section>
   </article>`;
 
-  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rapport ${esc(insp.client.name)}</title><style>${REPORT_CSS}${pageFooterCss(insp, opts.footer ?? 'css')}</style></head><body>${body}</body></html>`;
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rapport ${esc(insp.client.name)}</title><style>${REPORT_CSS}${pageDecorCss(insp, opts.footer ?? 'css')}</style></head><body>${(opts.footer ?? 'css') === 'css' ? preloadDecor() : ''}${body}</body></html>`;
 }

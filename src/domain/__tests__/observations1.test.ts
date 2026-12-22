@@ -2,6 +2,7 @@
 import { produce } from 'immer';
 import { assemble, toRows } from '../../data/rows';
 import { buildReportHtml } from '../../report/reportHtml';
+import { TERMINOLOGY } from '../catalogues';
 import { addFindings, markOk, newDraft, slotInfo } from '../findings';
 import {
   addPosition, aisleLevelCount, createInspection, findingsAboveLevel, levelsForAisle, resolveSelection, setAisleLevels, setCellLevels, usedPhotoIds,
@@ -98,16 +99,23 @@ describe('rapport', () => {
 
   test('pied de page répété avec référence, mention légale et numéro de page', () => {
     const html = buildReportHtml(insp(), { photos: {} });
-    expect(html).toContain('@bottom-right{content:"Page " counter(page) " / " counter(pages)');
-    expect(html).toContain('N/Réf.\\A RP/TEST/1');
+    expect(html).toContain('@bottom-right{content:"Page " counter(page) " sur " counter(pages)');
+    expect(html).toContain('Réf. RP/TEST/1');
     expect(html).toContain('@page:first');
   });
 
-  test('schéma de terminologie affiché seulement quand il est choisi', () => {
-    const i = insp();
-    expect(buildReportHtml(i, { photos: {} })).not.toContain('rp-termfig"');
-    i.report.termImageId = 'ph_t';
-    expect(buildReportHtml(i, { photos: { ph_t: 'data:image/png;base64,AAAA' } })).toContain('<figure class="rp-termfig"><img src="data:image/png;base64,AAAA"');
-    expect(usedPhotoIds(i).has('ph_t')).toBe(true);
+  test('logo et décor en haut et en bas de chaque page, page de garde comprise', () => {
+    const html = buildReportHtml(insp(), { photos: {} });
+    const first = html.slice(html.indexOf('@page:first'), html.indexOf('</style>'));
+    expect(html.match(/@top-right\{[^}]*data:image/)).not.toBeNull();
+    expect(first.match(/@top-left\{[^}]*data:image/)).not.toBeNull();
+    expect(first).not.toContain('@bottom-center'); // mention légale conservée sur la page de garde
+  });
+
+  test('schéma de terminologie fixe : les 17 numéros de la légende y figurent', () => {
+    const html = buildReportHtml(insp(), { photos: {} });
+    const svg = html.slice(html.indexOf('<svg'), html.indexOf('</svg>'));
+    const numbers = new Set(Array.from(svg.matchAll(/>(\d+)<\/text>/g), (m) => Number(m[1])));
+    expect(Array.from(numbers).sort((a, b) => a - b)).toEqual(TERMINOLOGY.map((_, k) => k + 1));
   });
 });

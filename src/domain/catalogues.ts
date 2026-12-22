@@ -101,7 +101,14 @@ export const DEFAULT_AVIS =
   "Nota : pour les rangées présentant des défauts critiques, leur utilisation est subordonnée à la levée préalable de l'ensemble des réserves formulées.\n\n" +
   'Cet avis est valable dans le cadre des conditions considérées.';
 
+/** Mention légale des rapports PHIATEC, sur trois lignes */
 export const DEFAULT_FOOTER =
+  'PHIATEC - Société par Actions Simplifiée au capital de 30.000 €\n' +
+  '911 152 395 - R.C.S. LYON - APE : 7120B – Analyses Essais et Inspections\n' +
+  "Siège Social : 84 Allée du Levant, 69250 Curis-au-Mont-d'Or";
+
+/** Ancienne mention par défaut, sur une ligne : les dossiers qui la portent encore affichent la nouvelle */
+export const OLD_DEFAULT_FOOTER =
   "PHIATEC - Société par Actions Simplifiée au capital de 30.000 € - R.C.S. LYON - APE : 7120B - Siège social : 84 Allée du Levant, 69250 Curis-au-Mont-d'Or";
 
 export const DEFAULT_REFERENTIAL =
